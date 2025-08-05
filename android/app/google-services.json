@@ -1,0 +1,29 @@
+{
+  "project_info": {
+    "project_number": "233069899358",
+    "project_id": "mridefront",
+    "storage_bucket": "mridefront.firebasestorage.app"
+  },
+  "client": [
+    {
+      "client_info": {
+        "mobilesdk_app_id": "1:233069899358:android:0e118c6e8943cd86ba4ecf",
+        "android_client_info": {
+          "package_name": "com.example.mride"
+        }
+      },
+      "oauth_client": [],
+      "api_key": [
+        {
+          "current_key": "AIzaSyDHN_nwm80atKR-eT706_EUkzSaS8-1i5E"
+        }
+      ],
+      "services": {
+        "appinvite_service": {
+          "other_platform_oauth_client": []
+        }
+      }
+    }
+  ],
+  "configuration_version": "1"
+}
