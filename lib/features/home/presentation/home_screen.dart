@@ -1,8 +1,11 @@
 import 'package:flutter/material.dart';
+import 'package:flutter_bloc/flutter_bloc.dart';
 import 'package:go_router/go_router.dart';
-import 'package:mride/core/network/dio_client.dart';
-import 'package:flutter_map/flutter_map.dart';
-import 'package:latlong2/latlong.dart';
+import 'package:google_maps_flutter/google_maps_flutter.dart';
+import 'package:mride/features/home/presentation/bloc/home_cubit.dart';
+import 'package:mride/features/home/presentation/components/greeting.dart';
+import 'package:mride/features/home/presentation/components/header.dart';
+import 'package:mride/features/home/presentation/components/toggle.dart';
 
 class HomeScreen extends StatefulWidget {
   const HomeScreen({super.key});
@@ -12,163 +15,181 @@ class HomeScreen extends StatefulWidget {
 }
 
 class _HomeScreenState extends State<HomeScreen> {
-  final MapController _mapController = MapController();
-  LatLng? _userLocation;
-  bool _isLoading = true;
-  List<Marker> _markers = [];
-
-  static const LatLng _defaultLocation = LatLng(28.4089, 77.3178);
+  String selectedToggle = 'Request';
 
   @override
   void initState() {
     super.initState();
-    _loadUserProfile();
+    BlocProvider.of<HomeCubit>(context).loadUserProfile();
   }
 
-  Future<void> _loadUserProfile() async {
-    try {
-      final response = await DioClient().get('/auth/profile');
-      final userData = response.data['data'];
-
-      setState(() {
-        if (userData['latitude'] != null && userData['longitude'] != null) {
-          _userLocation = LatLng(
-            userData['latitude'].toDouble(),
-            userData['longitude'].toDouble(),
-          );
-        } else {
-          _userLocation = _defaultLocation;
-        }
-        _setupUserMarker();
-        _isLoading = false;
-      });
-    } catch (e) {
-      debugPrint('Failed to load user profile: $e');
-      setState(() {
-        _userLocation = _defaultLocation;
-        _setupUserMarker();
-        _isLoading = false;
-      });
-    }
+  void _openDrawer() {
+    Scaffold.of(context).openDrawer();
   }
 
-  void _setupUserMarker() {
-    if (_userLocation == null) return;
-
-    _markers = [
-      Marker(
-        point: _userLocation!,
-        width: 80,
-        height: 80,
-        child: const Icon(Icons.location_on, color: Colors.blue, size: 40),
-      ),
-    ];
-  }
-
-  Future<void> _logout() async {
-    try {
-      await DioClient().clearToken();
-      await DioClient().clearRefreshToken();
-      if (mounted) {
-        context.go('/');
-      }
-    } catch (e) {
-      debugPrint('Logout failed: $e');
-      if (mounted) {
-        ScaffoldMessenger.of(context).showSnackBar(
-          const SnackBar(content: Text('Logout failed. Please try again.')),
-        );
-      }
-    }
-  }
-
-  void _centerOnUserLocation() {
-    if (_userLocation != null) {
-      _mapController.move(_userLocation!, 16.0);
-    }
+  void _handleToggle(String option) {
+    setState(() {
+      selectedToggle = option;
+    });
   }
 
   @override
   Widget build(BuildContext context) {
     return Scaffold(
-      body: Stack(
-        children: [
-          if (!_isLoading && _userLocation != null)
-            FlutterMap(
-              mapController: _mapController,
-              options: MapOptions(
-                initialCenter: _userLocation!,
-                initialZoom: 14.0,
-                minZoom: 3.0,
-                maxZoom: 18.0,
-              ),
-              children: [
-                TileLayer(
-                  urlTemplate: 'https://tile.openstreetmap.org/{z}/{x}/{y}.png',
-                  userAgentPackageName: 'com.example.mride',
-                  maxZoom: 19,
-                ),
-                MarkerLayer(markers: _markers),
-              ],
-            )
-          else
-            Container(
-              decoration: const BoxDecoration(
+      drawer: Drawer(
+        child: ListView(
+          padding: EdgeInsets.zero,
+          children: [
+            const DrawerHeader(
+              decoration: BoxDecoration(
                 gradient: LinearGradient(
                   begin: Alignment.topCenter,
                   end: Alignment.bottomCenter,
                   colors: [Color(0xFF2A2A4E), Color(0xFF1A1A2E)],
                 ),
               ),
-              child: const Center(
-                child: CircularProgressIndicator(color: Colors.white),
+              child: Text(
+                'Menu',
+                style: TextStyle(
+                  color: Colors.white,
+                  fontSize: 24,
+                  fontWeight: FontWeight.bold,
+                ),
               ),
             ),
-          Positioned(
-            top: MediaQuery.of(context).padding.top + 16,
-            right: 16,
-            child: Container(
-              decoration: BoxDecoration(
-                color: Colors.white,
-                borderRadius: BorderRadius.circular(8),
-                boxShadow: [
-                  BoxShadow(
-                    color: Colors.black.withOpacity(0.1),
-                    blurRadius: 10,
-                    offset: const Offset(0, 2),
+            ListTile(
+              leading: const Icon(Icons.home),
+              title: const Text('Home'),
+              onTap: () {
+                Navigator.pop(context);
+              },
+            ),
+            ListTile(
+              leading: const Icon(Icons.person),
+              title: const Text('Profile'),
+              onTap: () {
+                Navigator.pop(context);
+              },
+            ),
+            ListTile(
+              leading: const Icon(Icons.history),
+              title: const Text('Ride History'),
+              onTap: () {
+                Navigator.pop(context);
+              },
+            ),
+            ListTile(
+              leading: const Icon(Icons.settings),
+              title: const Text('Settings'),
+              onTap: () {
+                Navigator.pop(context);
+              },
+            ),
+          ],
+        ),
+      ),
+      body: BlocConsumer<HomeCubit, HomeState>(
+        listener: (context, state) {
+          if (state is HomeError) {
+            ScaffoldMessenger.of(context).showSnackBar(
+              SnackBar(
+                content: Text(state.message),
+                backgroundColor: Colors.red,
+              ),
+            );
+          } else if (state is HomeLoggedOut) {
+            context.go('/');
+          }
+        },
+        builder: (context, state) {
+          return Stack(
+            children: [
+              if (state is HomeLoaded)
+                GoogleMap(
+                  initialCameraPosition: CameraPosition(
+                    target: state.userLocation,
+                    zoom: 14.0,
                   ),
-                ],
-              ),
-              child: IconButton(
-                onPressed: _logout,
-                icon: const Icon(Icons.logout, color: Colors.red),
-                tooltip: 'Logout',
-              ),
-            ),
-          ),
-          Positioned(
-            bottom: 100,
-            right: 16,
-            child: Container(
-              decoration: BoxDecoration(
-                color: Colors.white,
-                borderRadius: BorderRadius.circular(8),
-                boxShadow: [
-                  BoxShadow(
-                    color: Colors.black.withOpacity(0.1),
-                    blurRadius: 10,
-                    offset: const Offset(0, 2),
+                  markers: state.markers,
+                  onMapCreated: (GoogleMapController controller) {
+                    BlocProvider.of<HomeCubit>(
+                      context,
+                    ).setMapController(controller);
+                  },
+                  onCameraMove: (CameraPosition position) {
+                    BlocProvider.of<HomeCubit>(context).onCameraMove(position);
+                  },
+                  myLocationEnabled: true,
+                  myLocationButtonEnabled: false,
+                  zoomControlsEnabled: false,
+                  mapToolbarEnabled: false,
+
+                  liteModeEnabled: false,
+                  trafficEnabled: false,
+                  buildingsEnabled: true,
+                  compassEnabled: false,
+                  rotateGesturesEnabled: true,
+                  scrollGesturesEnabled: true,
+                  tiltGesturesEnabled: true,
+                  zoomGesturesEnabled: true,
+                )
+              else
+                Container(
+                  decoration: const BoxDecoration(
+                    gradient: LinearGradient(
+                      begin: Alignment.topCenter,
+                      end: Alignment.bottomCenter,
+                      colors: [Color(0xFF2A2A4E), Color(0xFF1A1A2E)],
+                    ),
                   ),
-                ],
+                  child: const Center(
+                    child: CircularProgressIndicator(color: Colors.white),
+                  ),
+                ),
+
+              HeaderComponent(
+                onMenuPressed: _openDrawer,
+                onLogoutPressed: () =>
+                    BlocProvider.of<HomeCubit>(context).logout(),
               ),
-              child: IconButton(
-                onPressed: _centerOnUserLocation,
-                icon: const Icon(Icons.my_location, color: Colors.blue),
-                tooltip: 'My Location',
+
+              const SizedBox(width: 20),
+
+              ToggleComponent(
+                selectedOption: selectedToggle,
+                onToggle: _handleToggle,
               ),
-            ),
-          ),
-        ],
+
+              Positioned(
+                bottom: 200,
+                right: 16,
+                child: Container(
+                  decoration: BoxDecoration(
+                    color: Colors.white,
+                    borderRadius: BorderRadius.circular(8),
+                    boxShadow: [
+                      BoxShadow(
+                        color: Colors.black.withOpacity(0.1),
+                        blurRadius: 10,
+                        offset: const Offset(0, 2),
+                      ),
+                    ],
+                  ),
+                  child: IconButton(
+                    onPressed: () => BlocProvider.of<HomeCubit>(
+                      context,
+                    ).centerOnUserLocation(),
+                    icon: const Icon(Icons.my_location, color: Colors.blue),
+                    tooltip: 'My Location',
+                  ),
+                ),
+              ),
+
+              if (state is HomeLoaded)
+                GreetingComponent(userName: state.user.name),
+            ],
+          );
+        },
       ),
     );
   }

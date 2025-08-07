@@ -8,6 +8,14 @@ plugins {
     id("dev.flutter.flutter-gradle-plugin")
 }
 
+def envFile = rootProject.file('.env')
+def envProperties = new Properties()
+if (envFile.exists()) {
+    envFile.withReader('UTF-8') { reader ->
+        envProperties.load(reader)
+    }
+}
+
 android {
     namespace = "com.example.mride"
     compileSdk = flutter.compileSdkVersion
