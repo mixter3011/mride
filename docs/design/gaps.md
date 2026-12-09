@@ -98,6 +98,6 @@ Additional **HIDE/FIX** items from the export review:
 - Smallest text is 11 px (`caption`); use it for timestamps only and respect dynamic type.
 - Location search: when Places Autocomplete predictions are shown without a Google map, Google's attribution ("Powered by Google") must be displayed.
 - Stitch shows OTP error with colour + icon + text (good); keep all status information non-colour-only.
-- Timestamp precedence is unspecified for a local calendar date of yesterday that is less than 24 hours old. Settle this boundary in the formatter examples before implementing the shared formatter.
+- The formatter uses elapsed minutes/hours for the first 24 hours, even across local midnight. It uses Yesterday for the previous local calendar date after that period.
 - Dark mode: use the explicit dark palette and per-component `dark:` classes. The export includes one screenshot per screen and no dedicated dark references. Reuse light layout and typography. Assume dark variants for inferred controls and verify contrast and maps in F01/F15. The current app selects light mode.
 - Home car markers and their pulse are absent from the exports; follow `docs/design-spec.md`.

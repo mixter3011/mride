@@ -41,9 +41,21 @@ flutter:
   uses-material-design: true
 
   assets:
+    - assets/fonts/
     - assets/lottie/
     - assets/images/
     - assets/icon/  
+
+  fonts:
+    - family: Plus Jakarta Sans
+      fonts:
+        - asset: assets/fonts/PlusJakartaSans.ttf
+    - family: Instrument Sans
+      fonts:
+        - asset: assets/fonts/InstrumentSans.ttf
+    - family: Source Code Pro
+      fonts:
+        - asset: assets/fonts/SourceCodePro.ttf
 
 flutter_launcher_icons:
   android: true
