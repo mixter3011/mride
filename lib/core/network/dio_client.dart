@@ -185,7 +185,11 @@ class DioClient {
     }
   }
 
-  Future<bool> handleTokenRefresh() {
+  Future<bool> handleTokenRefresh({String? expiredAccessToken}) {
+    final current = getTokenSync();
+    if (expiredAccessToken != null && current != expiredAccessToken) {
+      return Future.value(current != null);
+    }
     final version = _sessionVersion;
     if (_refreshVersion == version && _refresh != null) return _refresh!;
     final refresh = _rotateTokens(version);
