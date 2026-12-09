@@ -12,7 +12,12 @@
           "package_name": "com.example.mride"
         }
       },
-      "oauth_client": [],
+      "oauth_client": [
+        {
+          "client_id": "233069899358-u21mibjs1q4h3stn5qt2slhifjlecfeq.apps.googleusercontent.com",
+          "client_type": 3
+        }
+      ],
       "api_key": [
         {
           "current_key": "AIzaSyDHN_nwm80atKR-eT706_EUkzSaS8-1i5E"
@@ -20,7 +25,63 @@
       ],
       "services": {
         "appinvite_service": {
-          "other_platform_oauth_client": []
+          "other_platform_oauth_client": [
+            {
+              "client_id": "233069899358-u21mibjs1q4h3stn5qt2slhifjlecfeq.apps.googleusercontent.com",
+              "client_type": 3
+            },
+            {
+              "client_id": "233069899358-4nk2j1tk7a5up73vgljl3o8m4b2r440d.apps.googleusercontent.com",
+              "client_type": 2,
+              "ios_info": {
+                "bundle_id": "com.example.mride"
+              }
+            }
+          ]
+        }
+      }
+    },
+    {
+      "client_info": {
+        "mobilesdk_app_id": "1:233069899358:android:b56e6fb5ce2b67f7ba4ecf",
+        "android_client_info": {
+          "package_name": "com.saby.mride"
+        }
+      },
+      "oauth_client": [
+        {
+          "client_id": "233069899358-tq88g7g1444hne6u4hqpqc7r2uijmhh5.apps.googleusercontent.com",
+          "client_type": 1,
+          "android_info": {
+            "package_name": "com.saby.mride",
+            "certificate_hash": "4c5ac6ed737c92808f439c666698ac1591423180"
+          }
+        },
+        {
+          "client_id": "233069899358-u21mibjs1q4h3stn5qt2slhifjlecfeq.apps.googleusercontent.com",
+          "client_type": 3
+        }
+      ],
+      "api_key": [
+        {
+          "current_key": "AIzaSyDHN_nwm80atKR-eT706_EUkzSaS8-1i5E"
+        }
+      ],
+      "services": {
+        "appinvite_service": {
+          "other_platform_oauth_client": [
+            {
+              "client_id": "233069899358-u21mibjs1q4h3stn5qt2slhifjlecfeq.apps.googleusercontent.com",
+              "client_type": 3
+            },
+            {
+              "client_id": "233069899358-4nk2j1tk7a5up73vgljl3o8m4b2r440d.apps.googleusercontent.com",
+              "client_type": 2,
+              "ios_info": {
+                "bundle_id": "com.example.mride"
+              }
+            }
+          ]
         }
       }
     }

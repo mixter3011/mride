@@ -1,9 +1,14 @@
+import 'package:lottie/lottie.dart';
 import 'package:flutter/material.dart';
 import 'package:go_router/go_router.dart';
-import 'package:lottie/lottie.dart';
+import 'package:mride/features/chat/chat_route.dart';
+import '../../features/settings/settings_route.dart';
 import 'package:mride/features/home/home_routes.dart';
-import 'package:mride/features/splash/presentation/splash_screen.dart';
 import 'package:mride/features/auth/auth_routes.dart';
+import 'package:mride/features/history/history_routes.dart';
+import 'package:mride/features/splash/presentation/splash_screen.dart';
+
+import '../../features/subscriptions/subscription_route.dart';
 
 class AppRouter {
   static const String splash = '/';
@@ -29,6 +34,50 @@ class AppRouter {
         ),
       ),
       ...homeRoutes.map(
+        (route) => GoRoute(
+          path: route.path,
+          name: route.name,
+          pageBuilder: (context, state) => _buildPageWithTransition(
+            context,
+            state,
+            route.builder!(context, state),
+          ),
+        ),
+      ),
+      ...historyRoutes.map(
+        (route) => GoRoute(
+          path: route.path,
+          name: route.name,
+          pageBuilder: (context, state) => _buildPageWithTransition(
+            context,
+            state,
+            route.builder!(context, state),
+          ),
+        ),
+      ),
+      ...settingsRoutes.map(
+        (route) => GoRoute(
+          path: route.path,
+          name: route.name,
+          pageBuilder: (context, state) => _buildPageWithTransition(
+            context,
+            state,
+            route.builder!(context, state),
+          ),
+        ),
+      ),
+      ...subscriptionsRoutes.map(
+        (route) => GoRoute(
+          path: route.path,
+          name: route.name,
+          pageBuilder: (context, state) => _buildPageWithTransition(
+            context,
+            state,
+            route.builder!(context, state),
+          ),
+        ),
+      ),
+      ...chatRoutes.map(
         (route) => GoRoute(
           path: route.path,
           name: route.name,

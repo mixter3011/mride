@@ -1,0 +1,2520 @@
+openapi: 3.0.3
+info:
+  title: MRIDE API
+  version: 1.0.0
+x-request-policy:
+  maxBodyBytes: 1048576
+  oversizedBodyResponse:
+    $ref: '#/components/responses/BodyTooLarge'
+  authRateLimit:
+    pathPrefixes: [/auth/, /update/phone/]
+    scope: client IP
+    burst: 20
+    refillPerSecond: 1
+    response:
+      $ref: '#/components/responses/AuthRateLimited'
+  driverDocumentRateLimit:
+    pathPrefix: /driver/documents/
+    scope: authenticated account
+    burst: 10
+    refillPerSecond: 1
+    response:
+      $ref: '#/components/responses/DriverDocumentRateLimited'
+x-avatar-urls:
+  description: >
+    User objects include a nullable avatar_url. Chat room rows use avatar_url for
+    the user identified by other_user_id. Chat messages use sender.avatar_url,
+    including messages delivered over the existing WebSocket.
+  field:
+    $ref: '#/components/schemas/AvatarURL'
+  rideCards: [/rides, /ride/create, /rides/my, /rides/all, /rides/nearby, /rides/search]
+  subscriptionCards:
+    - /subscription/create
+    - /subscription/{id}
+    - /subscriptions/my
+    - /subscriptions/subscribed
+    - /subscriptions/all
+    - /subscriptions/nearby
+    - /subscriptions/search
+  chatRooms: [/chat/active, /chat/expired, /subscription-chats]
+  chatMessages:
+    - /ride/{id}/chat/send
+    - /ride/{id}/chat/history
+    - /subscription/{id}/chat/send
+    - /subscription/{id}/chat/history
+  authUsers: [/auth/signup, /auth/signin, /auth/profile, /me]
+x-ride-chat-authorization:
+  paths: ['/ride/{id}/chat/send', '/ride/{id}/chat/history', '/ride/{id}/chat/mark-read', '/ride/{id}/chat/can-send', /chat/expired]
+  description: >
+    Ride chat requires the driver or an active passenger. Completed passengers can access
+    archived conversations for completed or expired rides. Live delivery goes to active participants.
+paths:
+  /ride/{id}/progress:
+    get:
+      summary: Read progress for a ride you drive or currently participate in
+      security: [{bearerAuth: []}]
+      parameters:
+        - {name: id, in: path, required: true, schema: {type: integer, minimum: 1}}
+      responses:
+        '200': {description: Progress for the started ride.}
+        '400': {description: Invalid ID or the authorized ride has yet to start.}
+        '401': {$ref: '#/components/responses/LegacyAuthFailure'}
+        '404':
+          description: The ride is unavailable to the caller. The error code is ride_not_found.
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/RequestPolicyError'}
+  /ws/history/{user_id}:
+    get:
+      summary: Read the signed-in account's connection history
+      security: [{bearerAuth: []}]
+      parameters:
+        - {name: user_id, in: path, required: true, schema: {type: integer, minimum: 1}}
+        - {name: limit, in: query, schema: {type: integer, default: 10}}
+      responses:
+        '200': {description: Connection history for the signed-in account.}
+        '400': {description: Invalid user ID.}
+        '401': {$ref: '#/components/responses/LegacyAuthFailure'}
+        '404':
+          description: The path user must match the signed-in account. The error code is connection_history_not_found.
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/RequestPolicyError'}
+  /subscription/{id}:
+    get:
+      summary: Read a recurring ride
+      description: The roster is available to the driver and active subscribers. All signed-in callers can see the listing and subscriber count.
+      security: [{bearerAuth: []}]
+      parameters:
+        - {name: id, in: path, required: true, schema: {type: integer, minimum: 1}}
+      responses:
+        '200': {description: Listing and available slots. The subscribers array is optional.}
+        '404': {description: Subscription unavailable.}
+  /places/settings:
+    get:
+      summary: Get the caller's home and work saved places
+      security:
+        - bearerAuth: []
+      responses:
+        '200':
+          $ref: '#/components/responses/PlaceSettings'
+        '401':
+          $ref: '#/components/responses/AuthFailure'
+    put:
+      summary: Replace the caller's home and work saved-place references
+      security:
+        - bearerAuth: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                home_place_id: {type: integer, format: int64, minimum: 1, nullable: true}
+                work_place_id: {type: integer, format: int64, minimum: 1, nullable: true}
+      responses:
+        '200':
+          $ref: '#/components/responses/PlaceSettings'
+        '400':
+          description: Invalid saved-place reference.
+        '401':
+          $ref: '#/components/responses/AuthFailure'
+        '404':
+          description: A referenced saved place was not found for the caller.
+  /places/recent:
+    get:
+      summary: List distinct pickup and destination points from the caller's rides
+      security:
+        - bearerAuth: []
+      parameters:
+        - name: limit
+          in: query
+          schema: {type: integer, default: 10, minimum: 1, maximum: 20}
+      responses:
+        '200':
+          description: Recent points, or an empty array.
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  message: {type: string}
+                  data:
+                    type: array
+                    items:
+                      $ref: '#/components/schemas/PlacePoint'
+        '400':
+          description: Invalid limit.
+        '401':
+          $ref: '#/components/responses/AuthFailure'
+  /places/campus:
+    get:
+      summary: Get the configured campus pickup point
+      security:
+        - bearerAuth: []
+      responses:
+        '200':
+          description: Campus address and coordinates.
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  message: {type: string}
+                  data:
+                    type: object
+                    required: [address, latitude, longitude]
+                    properties:
+                      address: {type: string}
+                      latitude: {type: number, minimum: -90, maximum: 90}
+                      longitude: {type: number, minimum: -180, maximum: 180}
+        '401':
+          $ref: '#/components/responses/AuthFailure'
+        '404':
+          description: The operator has not configured a campus point.
+  /me/avatar/confirm:
+    post:
+      summary: Validate and publish an uploaded avatar
+      security:
+        - bearerAuth: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [upload_id]
+              properties:
+                upload_id: {type: string, format: uuid}
+      responses:
+        '200':
+          description: Avatar processed and linked to the profile. data.avatar_url is the CDN URL or null.
+        '400':
+          description: Invalid upload ID, size, or image.
+        '401':
+          $ref: '#/components/responses/AuthFailure'
+        '403':
+          $ref: '#/components/responses/EmailVerificationRequired'
+        '404':
+          description: Upload is missing, expired, or belongs to another account.
+        '503':
+          description: Email verification or avatar publication is temporarily unavailable.
+  /me/avatar:
+    delete:
+      summary: Remove the caller's avatar
+      security:
+        - bearerAuth: []
+      responses:
+        '204':
+          description: Avatar removed from the profile and queued for object cleanup.
+        '401':
+          $ref: '#/components/responses/AuthFailure'
+        '503':
+          description: Avatar deletion temporarily unavailable.
+  /me/avatar/upload-url:
+    post:
+      summary: Authorize a direct avatar upload
+      security:
+        - bearerAuth: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [content_type, size_bytes]
+              properties:
+                content_type: {type: string, enum: [image/jpeg, image/png, image/webp]}
+                size_bytes: {type: integer, minimum: 1, maximum: 2097152}
+      responses:
+        '200':
+          description: Short-lived S3 multipart form authorization. Submit all fields before the file.
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  message: {type: string}
+                  data:
+                    type: object
+                    required: [upload_id, url, fields, expires_at]
+                    properties:
+                      upload_id: {type: string, format: uuid}
+                      url: {type: string, format: uri}
+                      fields:
+                        type: object
+                        additionalProperties: {type: string}
+                      expires_at: {type: string, format: date-time}
+        '400':
+          description: Unsupported media type or invalid upload size.
+        '401':
+          $ref: '#/components/responses/AuthFailure'
+        '403':
+          $ref: '#/components/responses/EmailVerificationRequired'
+        '429':
+          description: Avatar upload issuance limit reached.
+        '503':
+          description: Email verification or upload authorization is temporarily unavailable.
+  /rides:
+    $ref: '#/paths/~1ride~1create'
+  /ride/create:
+    post:
+      summary: Create a ride
+      description: >
+        Both creation paths use the same policy. A published profile photo is required when AVATAR_REQUIRED=true.
+        When REQUIRE_DRIVER_VERIFICATION=true, the caller needs a current approved driving licence and
+        current approved registration and insurance for the vehicle whose registered plate matches car_number.
+        Both paths share the same idempotency scope.
+      security:
+        - bearerAuth: []
+      parameters:
+        - $ref: '#/components/parameters/RideIdempotencyKey'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [car_number, car_model, passenger_count, from_location, to_location, departure_time]
+              properties:
+                car_number: {type: string, minLength: 1, maxLength: 20}
+                car_model: {type: string, minLength: 1, maxLength: 50}
+                passenger_count: {type: integer, minimum: 1, maximum: 8}
+                price: {type: number, nullable: true}
+                from_location: {type: string, minLength: 3, maxLength: 255}
+                to_location: {type: string, minLength: 3, maxLength: 255}
+                departure_time: {type: string, format: date-time}
+      responses:
+        '200':
+          description: Ride created. data.driver includes avatar_url.
+        '400':
+          description: Invalid ride details, failed ride creation, or an invalid_idempotency_key error.
+        '401':
+          $ref: '#/components/responses/LegacyAuthFailure'
+        '403':
+          description: Email, photo, or driver verification required. A missing approval or mismatched plate returns driver_not_verified.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/RequestPolicyError'
+              example:
+                error: {code: driver_not_verified, message: Use a vehicle with current driver document approvals to create a ride}
+        '409':
+          $ref: '#/components/responses/RideIdempotencyConflict'
+        '503':
+          description: A verification check is temporarily unavailable or a keyed request could not access idempotency storage. The error code is driver_verification_unavailable or idempotency_unavailable for those respective failures.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/RequestPolicyError'
+              example:
+                error: {code: driver_verification_unavailable, message: Could not check driver verification}
+  /ride/{id}/join:
+    post:
+      summary: Reserve a seat on a ride
+      description: >
+        Requires an active ride with an available seat. If requests compete for
+        the last seat, only one succeeds. An existing active membership prevents
+        the same passenger from joining again. A published profile photo is
+        required when the operator sets AVATAR_REQUIRED=true.
+      security:
+        - bearerAuth: []
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema: {type: integer, format: int64, minimum: 1}
+        - $ref: '#/components/parameters/RideIdempotencyKey'
+      responses:
+        '200':
+          description: The caller joined the ride.
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [message]
+                properties:
+                  message: {type: string, example: Successfully joined the ride}
+        '400':
+          description: The request could not join the ride or supplied an invalid idempotency key.
+          content:
+            application/json:
+              schema:
+                oneOf:
+                  - type: object
+                    required: [error]
+                    properties:
+                      error: {type: string, example: no available seats}
+                  - $ref: '#/components/schemas/RequestPolicyError'
+        '401':
+          $ref: '#/components/responses/LegacyAuthFailure'
+        '403':
+          $ref: '#/components/responses/RideVerificationRequired'
+        '409':
+          $ref: '#/components/responses/RideIdempotencyConflict'
+        '503':
+          description: A verification check or idempotency storage is temporarily unavailable. The latter returns idempotency_unavailable.
+  /ride/{id}/leave:
+    delete:
+      summary: Remove your active ride membership
+      security: [{bearerAuth: []}]
+      parameters:
+        - {name: id, in: path, required: true, schema: {type: integer, format: int64, minimum: 1}}
+        - $ref: '#/components/parameters/RideIdempotencyKey'
+      responses:
+        '200': {description: The caller left the ride.}
+        '400': {description: The caller cannot leave this ride or supplied an invalid idempotency key.}
+        '401': {$ref: '#/components/responses/LegacyAuthFailure'}
+        '409': {$ref: '#/components/responses/RideIdempotencyConflict'}
+        '503': {description: Idempotency storage is temporarily unavailable. The error code is idempotency_unavailable.}
+  /chat/active:
+    get:
+      summary: List the caller's active ride chat rooms
+      security:
+        - bearerAuth: []
+      responses:
+        '200':
+          $ref: '#/components/responses/ChatRooms'
+        '401':
+          $ref: '#/components/responses/LegacyAuthFailure'
+  /chat/expired:
+    get:
+      summary: List the caller's expired and completed ride chat rooms
+      security:
+        - bearerAuth: []
+      responses:
+        '200':
+          $ref: '#/components/responses/ChatRooms'
+        '401':
+          $ref: '#/components/responses/LegacyAuthFailure'
+  /subscription-chats:
+    get:
+      summary: List the caller's recurring ride chat rooms
+      security:
+        - bearerAuth: []
+      responses:
+        '200':
+          $ref: '#/components/responses/ChatRooms'
+        '401':
+          $ref: '#/components/responses/LegacyAuthFailure'
+  /push/register:
+    post:
+      summary: Register or refresh a push device token
+      description: Available when push delivery is configured. Registration associates the token with the signed-in account and current session and reactivates it if needed.
+      security:
+        - bearerAuth: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [token, platform]
+              properties:
+                token: {type: string, minLength: 1}
+                platform: {type: string, enum: [ios, android, web]}
+      responses:
+        '200':
+          description: Device token registered successfully.
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [message]
+                properties:
+                  message: {type: string, example: Device token registered successfully}
+        '400':
+          description: Invalid registration request.
+        '401':
+          $ref: '#/components/responses/LegacyAuthFailure'
+        '500':
+          description: Device token registration failed.
+  /notifications:
+    get:
+      summary: List the caller's notifications
+      security:
+        - bearerAuth: []
+      parameters:
+        - name: group_chat
+          in: query
+          schema: {type: boolean, default: false}
+          description: Group consecutive unread chat notifications for the same identified conversation. Pagination counts displayed items.
+        - name: limit
+          in: query
+          schema: {type: integer, default: 20}
+        - name: offset
+          in: query
+          schema: {type: integer, default: 0}
+      responses:
+        '200':
+          description: Newest notifications first, with missing creation timestamps last.
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [message, data]
+                properties:
+                  message: {type: string}
+                  data:
+                    type: object
+                    required: [notifications, unread_count]
+                    properties:
+                      unread_count: {type: integer, minimum: 0, description: Total individual unread notifications.}
+                      notifications:
+                        type: array
+                        items:
+                          type: object
+                          required: [id, user_id, type, title, message, data, read, created_at, updated_at]
+                          properties:
+                            id: {type: integer, format: int64}
+                            user_id: {type: integer, format: int64}
+                            type: {type: string}
+                            title: {type: string}
+                            message: {type: string}
+                            data:
+                              description: >
+                                Legacy JSON payload, which may be null. For driver_document_expiry the object contains
+                                document_kind, expires_on (YYYY-MM-DD), and days_remaining (14, 7, or 1).
+                            metadata:
+                              type: object
+                              description: Present for recognized notification payloads.
+                              properties:
+                                ride_id: {type: integer, format: int64, minimum: 1}
+                                subscription_id: {type: integer, format: int64, minimum: 1}
+                                actor_id: {type: integer, format: int64, minimum: 1}
+                                actor_name: {type: string}
+                                action: {type: string}
+                            deep_link:
+                              type: string
+                              description: Relative app navigation target. Omitted when the destination cannot be identified.
+                            grouped_ids:
+                              type: array
+                              items: {type: integer, format: int64}
+                              description: IDs of all members in a grouped item, newest first and including the displayed ID.
+                            read: {type: boolean}
+                            created_at: {type: string, format: date-time, description: UTC creation time.}
+                            updated_at: {type: string, format: date-time, description: UTC update time.}
+                            timestamp_unknown:
+                              type: boolean
+                              description: Present and true when creation time is missing. Suppress relative age for this row.
+        '401':
+          $ref: '#/components/responses/LegacyAuthFailure'
+        '500':
+          description: Notification list could not be loaded.
+  /healthz:
+    get:
+      summary: Check API process liveness
+      responses:
+        '200':
+          description: The API process is serving HTTP requests.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ProbeStatus'
+              example:
+                status: ok
+    head:
+      summary: Check API process liveness by status code
+      responses:
+        '200':
+          description: The API process is serving HTTP requests.
+  /readyz:
+    get:
+      summary: Check API database readiness
+      responses:
+        '200':
+          description: The database accepted a ping within the readiness deadline.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ProbeStatus'
+              example:
+                status: ready
+        '503':
+          description: The database is unavailable.
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [error]
+                properties:
+                  error:
+                    type: object
+                    required: [code, message]
+                    properties:
+                      code:
+                        type: string
+                        enum: [database_unavailable]
+                      message:
+                        type: string
+                        example: Database is unavailable
+    head:
+      summary: Check API database readiness by status code
+      responses:
+        '200':
+          description: The database accepted a ping within the readiness deadline.
+        '503':
+          description: The database is unavailable.
+  /rides/nearby:
+    get:
+      summary: List the caller's upcoming rides and nearby matches
+      description: >
+        Upcoming rides the caller drives or has actively joined appear first,
+        in departure order, regardless of radius, window, route deviation, or seat availability.
+        Other upcoming matches follow in ascending match-score order. At most 30 rides
+        are returned. No matches returns an empty data array.
+      security:
+        - bearerAuth: []
+      parameters:
+        - name: from_lat
+          in: query
+          schema: {type: number, minimum: -90, maximum: 90}
+        - name: from_lng
+          in: query
+          schema: {type: number, minimum: -180, maximum: 180}
+        - name: to_lat
+          in: query
+          schema: {type: number, minimum: -90, maximum: 90}
+        - name: to_lng
+          in: query
+          schema: {type: number, minimum: -180, maximum: 180}
+        - name: radius
+          in: query
+          description: Radius in kilometers.
+          schema: {type: number, default: 10}
+        - name: max_route_deviation_km
+          in: query
+          schema: {type: number, default: 3}
+        - name: window_hours
+          in: query
+          description: Hours ahead to search for other drivers' rides.
+          schema: {type: integer, default: 24, minimum: 1, maximum: 168}
+        - name: If-None-Match
+          in: header
+          description: ETag previously received for this request and caller.
+          schema: {type: string}
+      responses:
+        '200':
+          description: Nearby rides retrieved successfully.
+          headers:
+            ETag:
+              schema: {type: string}
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [message, data]
+                properties:
+                  message: {type: string}
+                  data:
+                    type: array
+                    maxItems: 30
+                    items:
+                      type: object
+                      required: [ride, driver, available_seats, has_passengers, is_live]
+                      properties:
+                        ride: {type: object}
+                        driver:
+                          type: object
+                          required: [avatar_url]
+                          properties:
+                            avatar_url:
+                              $ref: '#/components/schemas/AvatarURL'
+                        available_seats: {type: integer}
+                        has_passengers: {type: boolean}
+                        match_score: {type: number}
+                        pickup_distance_km: {type: number}
+                        dropoff_distance_km: {type: number}
+                        heading_deg:
+                          type: number
+                          description: Initial ride bearing from pickup to drop-off in degrees clockwise from north.
+                          minimum: 0
+                          maximum: 360
+                          exclusiveMaximum: true
+                        distance_m:
+                          type: integer
+                          minimum: 0
+                          description: Great-circle distance from the requested pickup to the ride pickup, rounded to the nearest metre.
+                        is_live: {type: boolean, enum: [false]}
+                        my_role:
+                          type: string
+                          enum: [driver, passenger]
+                          description: Present for rides the caller drives or has actively joined.
+                        my_status:
+                          type: string
+                          example: active
+                          description: The ride status for its driver or the membership status for its passenger.
+        '304':
+          description: The caller's nearby response is unchanged.
+          headers:
+            ETag:
+              schema: {type: string}
+        '400':
+          description: A numeric parameter is invalid or outside its accepted range.
+        '401':
+          description: Missing or invalid bearer token.
+        '500':
+          description: Failed to fetch nearby rides.
+  /rides/history:
+    get:
+      summary: List the caller's ride history
+      description: >
+        Returns retained completed, cancelled, and expired rides ordered by departure
+        time and then ride ID, both descending. Past active or scheduled rides are
+        reported as expired. The lifecycle worker completes started rides when their
+        estimated duration has elapsed, making them available under completed history.
+      security:
+        - bearerAuth: []
+      parameters:
+        - name: role
+          in: query
+          required: true
+          schema: {type: string, enum: [created, joined]}
+        - name: status
+          in: query
+          schema: {type: string, enum: ['', completed, cancelled, expired]}
+        - name: cursor
+          in: query
+          description: Pass the previous page's next_cursor with the same role and status filters.
+          schema: {type: string, maxLength: 512}
+        - name: limit
+          in: query
+          schema: {type: integer, minimum: 1, maximum: 100, default: 20}
+      responses:
+        '200':
+          description: Ride history retrieved successfully.
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [message, data]
+                properties:
+                  message: {type: string}
+                  data:
+                    type: object
+                    required: [rides, next_cursor]
+                    properties:
+                      rides:
+                        type: array
+                        items:
+                          type: object
+                          required: [id, from_location, to_location, departure_time, status]
+                          properties:
+                            id: {type: integer}
+                            from_location: {type: string}
+                            to_location: {type: string}
+                            departure_time: {type: string, format: date-time}
+                            status: {type: string, enum: [completed, cancelled, expired]}
+                      next_cursor:
+                        type: string
+                        description: Empty when the last page has been reached.
+        '400':
+          description: Invalid role, status, limit, or cursor.
+        '401':
+          description: Missing or invalid bearer token.
+        '500':
+          description: Ride history could not be retrieved.
+  /me:
+    get:
+      summary: Retrieve the currently signed-in user
+      description: data.email_verified reports whether the current account email has a verification record.
+      security:
+        - bearerAuth: []
+      responses:
+        '200':
+          $ref: '#/components/responses/UserProfile'
+        '401':
+          $ref: '#/components/responses/AuthFailure'
+        '404':
+          description: The user no longer exists.
+        '503':
+          $ref: '#/components/responses/EmailVerificationUnavailable'
+  /auth/profile:
+    get:
+      summary: Retrieve the authenticated user's profile
+      security:
+        - bearerAuth: []
+      responses:
+        '200':
+          $ref: '#/components/responses/UserProfile'
+        '401':
+          $ref: '#/components/responses/LegacyAuthFailure'
+        '404':
+          description: The authenticated user no longer exists.
+  /auth/signup:
+    post:
+      summary: Create an account and issue its first session
+      parameters:
+      - $ref: '#/components/parameters/RefreshRotation'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                full_name:
+                  type: string
+                  minLength: 2
+                  maxLength: 100
+                email:
+                  type: string
+                  format: email
+                phone:
+                  type: string
+                password:
+                  type: string
+                  writeOnly: true
+                  minLength: 8
+                confirm_password:
+                  type: string
+                  writeOnly: true
+                  minLength: 8
+              required:
+              - full_name
+              - email
+              - phone
+              - password
+              - confirm_password
+      responses:
+        '200':
+          description: Account created with data.token, data.refresh_token, and data.user.
+        '400':
+          description: Invalid signup details or an email already registered, including
+            case variants.
+        '403':
+          $ref: '#/components/responses/EmailDomainNotAllowed'
+        '413':
+          $ref: '#/components/responses/BodyTooLarge'
+        '429':
+          $ref: '#/components/responses/AuthRateLimited'
+  /auth/signin:
+    post:
+      summary: Sign in and create an independent session
+      parameters:
+        - $ref: '#/components/parameters/RefreshRotation'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                email:
+                  type: string
+                  format: email
+                password:
+                  type: string
+                  writeOnly: true
+                phone:
+                  type: string
+              required:
+              - email
+              - password
+      responses:
+        '200':
+          description: Signed in with data.token, data.refresh_token, and data.user.
+        '401':
+          description: Invalid credentials.
+        '403':
+          $ref: '#/components/responses/EmailDomainNotAllowed'
+        '413':
+          $ref: '#/components/responses/BodyTooLarge'
+        '429':
+          $ref: '#/components/responses/AuthRateLimited'
+  /auth/recovery/request:
+    post:
+      summary: Request a password recovery code
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [email]
+              properties:
+                email: {type: string, format: email}
+      responses:
+        '200':
+          description: Generic acknowledgement for an eligible address.
+        '400':
+          description: Invalid email.
+        '403':
+          $ref: '#/components/responses/EmailDomainNotAllowed'
+        '429':
+          $ref: '#/components/responses/AuthRateLimited'
+        '413':
+          $ref: '#/components/responses/BodyTooLarge'
+  /auth/recovery/confirm:
+    post:
+      summary: Reset a password using a recovery code
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [email, code, password, confirm_password]
+              properties:
+                email: {type: string, format: email}
+                code: {type: string, minLength: 6, maxLength: 6}
+                password: {type: string, minLength: 8, maxLength: 72}
+                confirm_password: {type: string, minLength: 8, maxLength: 72}
+      responses:
+        '200':
+          description: Password updated and refresh sessions revoked.
+        '400':
+          description: Invalid request or invalid or expired recovery code.
+        '403':
+          $ref: '#/components/responses/EmailDomainNotAllowed'
+        '429':
+          $ref: '#/components/responses/AuthRateLimited'
+        '413':
+          $ref: '#/components/responses/BodyTooLarge'
+  /auth/send-email-otp:
+    post:
+      summary: Send an OTP to an eligible email address
+      description: The code expires after ten minutes and is bound to the signed-in account and email address.
+      security:
+        - bearerAuth: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                email:
+                  type: string
+                  format: email
+              required:
+              - email
+      responses:
+        '200':
+          description: Email OTP sent.
+        '400':
+          description: The email address is invalid.
+        '401':
+          $ref: '#/components/responses/LegacyAuthFailure'
+        '403':
+          $ref: '#/components/responses/EmailDomainNotAllowed'
+        '429':
+          description: The authentication request budget or OTP resend limit is exhausted.
+        '413':
+          $ref: '#/components/responses/BodyTooLarge'
+  /auth/verify-email-otp:
+    post:
+      summary: Verify the OTP for an eligible email address
+      security:
+        - bearerAuth: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                email:
+                  type: string
+                  format: email
+                code:
+                  type: string
+                  writeOnly: true
+                  minLength: 6
+                  maxLength: 6
+              required:
+              - email
+              - code
+      responses:
+        '200':
+          description: Email OTP verified.
+        '400':
+          description: The email address or code is invalid.
+        '401':
+          $ref: '#/components/responses/LegacyAuthFailure'
+        '403':
+          $ref: '#/components/responses/EmailDomainNotAllowed'
+        '413':
+          $ref: '#/components/responses/BodyTooLarge'
+        '429':
+          $ref: '#/components/responses/AuthRateLimited'
+  /auth/send-otp:
+    post:
+      summary: Send a phone OTP for an eligible account
+      security:
+        - bearerAuth: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                phone:
+                  type: string
+              required:
+              - phone
+      responses:
+        '200':
+          description: Phone OTP sent.
+        '401':
+          $ref: '#/components/responses/LegacyAuthFailure'
+        '403':
+          $ref: '#/components/responses/EmailDomainNotAllowed'
+        '429':
+          description: The authentication request budget or OTP resend limit is exhausted.
+        '413':
+          $ref: '#/components/responses/BodyTooLarge'
+  /auth/verify-otp:
+    post:
+      summary: Verify the signed-in account's current phone
+      security:
+        - bearerAuth: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                phone:
+                  type: string
+                code:
+                  type: string
+                  writeOnly: true
+                  minLength: 6
+                  maxLength: 6
+              required:
+              - phone
+              - code
+      responses:
+        '200':
+          description: Phone verified.
+        '400':
+          description: Invalid, expired, used, or locked OTP.
+        '401':
+          $ref: '#/components/responses/LegacyAuthFailure'
+        '413':
+          $ref: '#/components/responses/BodyTooLarge'
+        '429':
+          $ref: '#/components/responses/AuthRateLimited'
+  /update/profile:
+    put:
+      summary: Update the signed-in user's profile
+      description: A replacement email address must meet the institute email policy.
+      security:
+        - bearerAuth: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                full_name:
+                  type: string
+                  minLength: 2
+                  maxLength: 100
+                email:
+                  type: string
+                  format: email
+              required:
+              - full_name
+              - email
+      responses:
+        '200':
+          description: Profile updated.
+        '400':
+          description: Invalid update or a replacement email already registered to another account.
+        '401':
+          $ref: '#/components/responses/LegacyAuthFailure'
+        '403':
+          $ref: '#/components/responses/EmailDomainNotAllowed'
+  /update/phone/request-update:
+    post:
+      summary: Send a phone-change OTP for an eligible account
+      security:
+        - bearerAuth: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                phone:
+                  type: string
+              required:
+              - phone
+      responses:
+        '200':
+          description: Phone-change OTP sent.
+        '401':
+          $ref: '#/components/responses/LegacyAuthFailure'
+        '403':
+          $ref: '#/components/responses/EmailDomainNotAllowed'
+        '429':
+          description: The authentication request budget or OTP resend limit is exhausted.
+        '413':
+          $ref: '#/components/responses/BodyTooLarge'
+  /update/phone/confirm-update:
+    post:
+      summary: Verify and apply the signed-in account's pending phone change
+      security:
+        - bearerAuth: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                otp:
+                  type: string
+                  writeOnly: true
+                  minLength: 6
+                  maxLength: 6
+              required:
+              - otp
+      responses:
+        '200':
+          description: Phone number updated.
+        '400':
+          description: Missing pending change or invalid, expired, used, or locked OTP.
+        '401':
+          $ref: '#/components/responses/LegacyAuthFailure'
+        '413':
+          $ref: '#/components/responses/BodyTooLarge'
+        '429':
+          $ref: '#/components/responses/AuthRateLimited'
+  /auth/refresh:
+    post:
+      summary: Exchange the current refresh token for an access token
+      security: []
+      parameters:
+        - $ref: '#/components/parameters/RefreshRotation'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [refresh_token]
+              properties:
+                refresh_token: {type: string}
+      responses:
+        '200':
+          description: Token refreshed successfully.
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [message, data]
+                properties:
+                  message: {type: string}
+                  data:
+                    type: object
+                    required: [token]
+                    properties:
+                      token: {type: string}
+                      refresh_token:
+                        type: string
+                        description: Present for a rotating session. Replace the previously stored refresh token atomically.
+        '400':
+          description: A JSON refresh token is required.
+        '401':
+          $ref: '#/components/responses/LegacyAuthFailure'
+        '413':
+          $ref: '#/components/responses/BodyTooLarge'
+        '429':
+          $ref: '#/components/responses/AuthRateLimited'
+  /auth/logout:
+    post:
+      summary: Revoke the current session's refresh-token family
+      security:
+        - bearerAuth: []
+      responses:
+        '200':
+          description: Logged out successfully.
+        '401':
+          $ref: '#/components/responses/LegacyAuthFailure'
+  /auth/logout-all:
+    post:
+      summary: Revoke all refresh-token families for the caller
+      security:
+        - bearerAuth: []
+      responses:
+        '200':
+          description: Logged out successfully.
+        '401':
+          $ref: '#/components/responses/AuthFailure'
+  /ws:
+    get:
+      summary: Upgrade to the authenticated WebSocket
+      description: >
+        Traefik forwards WebSocket upgrades without rewriting the handshake.
+        The API sends protocol ping frames every 54 seconds.
+        Existing token transport via the WebSocket subprotocol or query parameter is also supported.
+        At access-token expiry, the API closes the connection with WebSocket code 4401.
+        Refresh the session and reconnect with a new access token.
+      security:
+        - bearerAuth: []
+      responses:
+        '101':
+          description: WebSocket handshake accepted.
+        '401':
+          $ref: '#/components/responses/LegacyAuthFailure'
+        '429':
+          description: Too many connection attempts.
+  /rides/{id}/driver-verification:
+    get:
+      summary: Get the driver verification summary for a joined ride
+      description: >
+        The caller must have an active passenger membership on a scheduled or
+        started ride. The verified label requires a linked vehicle with current
+        driving licence, registration and insurance approvals for the ride's driver
+        and a matching plate. For rides without a matching link, the summary can
+        show the declared vehicle details with verified set to false.
+      security:
+        - bearerAuth: []
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema: {type: integer, format: int64, minimum: 1}
+      responses:
+        '200':
+          description: Ride driver verification summary.
+          headers:
+            Cache-Control:
+              schema: {type: string, enum: [no-store]}
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [message, data]
+                properties:
+                  message: {type: string}
+                  data:
+                    type: object
+                    required: [verified]
+                    additionalProperties: false
+                    properties:
+                      verified: {type: boolean, example: false}
+                      vehicle_model:
+                        type: string
+                        description: Registered model when linked approval details are available, or the model declared for the ride.
+                      masked_plate:
+                        type: string
+                        pattern: '^\*{4}[0-9]{4}$'
+                        description: Four mask characters and the plate's final four digits, when available.
+                        example: '****0123'
+                      licence_expires_on:
+                        type: string
+                        format: date
+                        description: Driving licence approval expiry in India, when current.
+                      registration_expires_on:
+                        type: string
+                        format: date
+                        description: Registration approval expiry for the linked vehicle in India, when current.
+                      insurance_expires_on:
+                        type: string
+                        format: date
+                        description: Insurance approval expiry for the linked vehicle in India, when current.
+        '400':
+          description: Invalid ride ID. The error code is `invalid_ride_id`.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/RequestPolicyError'
+        '401':
+          $ref: '#/components/responses/AuthFailure'
+        '404':
+          description: The ride is missing or unavailable to the caller. The error code is `ride_not_found`.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/RequestPolicyError'
+        '500':
+          description: Could not read the summary. The error code is `driver_verification_failed`.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/RequestPolicyError'
+        '503':
+          description: Authentication temporarily unavailable. The error code is `auth_unavailable`.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/RequestPolicyError'
+  /driver/documents/upload-url:
+    post:
+      summary: Authorize an upload to the private driver-document bucket
+      security:
+        - bearerAuth: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [kind, content_type, size_bytes]
+              properties:
+                kind: {type: string, enum: [driving_licence, registration, insurance]}
+                content_type: {type: string, enum: [image/jpeg, image/png, application/pdf]}
+                size_bytes: {type: integer, minimum: 1, maximum: 10485760}
+      responses:
+        '200':
+          description: Five-minute S3 multipart form bound to the caller's object, content type, and exact byte length.
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  message: {type: string}
+                  data:
+                    type: object
+                    required: [upload_id, url, fields, expires_at]
+                    properties:
+                      upload_id: {type: string, format: uuid}
+                      url: {type: string, format: uri}
+                      fields: {type: object, additionalProperties: {type: string}}
+                      expires_at: {type: string, format: date-time}
+        '400':
+          description: Invalid kind, media type, or size.
+        '401':
+          $ref: '#/components/responses/AuthFailure'
+        '503':
+          description: Document upload authorization is unavailable.
+        '413':
+          $ref: '#/components/responses/BodyTooLarge'
+        '429':
+          $ref: '#/components/responses/DriverDocumentRateLimited'
+  /driver/documents/submit:
+    post:
+      summary: Submit the caller's uploaded driver documents for review
+      description: >
+        Submit one to three different document kinds. Registration and insurance
+        require either the caller's existing vehicle ID or details for a new vehicle.
+        Uploaded documents must match the issued form and its five-minute expiry.
+      security:
+        - bearerAuth: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [documents]
+              properties:
+                documents:
+                  type: array
+                  minItems: 1
+                  maxItems: 3
+                  items:
+                    type: object
+                    required: [upload_id, number]
+                    properties:
+                      upload_id: {type: string, format: uuid}
+                      number: {type: string, minLength: 1, maxLength: 128, writeOnly: true}
+                vehicle_id: {type: integer, format: int64, minimum: 1}
+                vehicle:
+                  type: object
+                  required: [registration_plate, model]
+                  properties:
+                    registration_plate: {type: string, minLength: 1, maxLength: 32}
+                    model: {type: string, minLength: 1, maxLength: 100}
+      responses:
+        '200':
+          description: Documents recorded with a submission audit. The profile now has status submitted.
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  message: {type: string}
+                  data:
+                    type: object
+                    required: [submission_id, status]
+                    properties:
+                      submission_id: {type: string, format: uuid}
+                      status: {type: string, enum: [submitted]}
+                      vehicle_id: {type: integer, format: int64, minimum: 1}
+        '400':
+          description: Invalid submission details.
+        '401':
+          $ref: '#/components/responses/AuthFailure'
+        '404':
+          description: An upload intent is unavailable or the vehicle does not belong to the caller.
+        '422':
+          description: The uploaded object is missing or does not match its authorized MIME type and size.
+        '503':
+          description: Document submission is temporarily unavailable.
+        '413':
+          $ref: '#/components/responses/BodyTooLarge'
+        '429':
+          $ref: '#/components/responses/DriverDocumentRateLimited'
+  /admin/driver-documents:
+    get:
+      summary: List the latest driver documents and internal review findings
+      description: Available to configured administrators when driver administration is enabled.
+      security:
+        - bearerAuth: []
+      parameters:
+        - name: before
+          in: query
+          schema: {type: integer, format: int64, minimum: 1}
+      responses:
+        '200':
+          description: Up to 50 documents in descending ID order.
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  message: {type: string}
+                  data:
+                    type: array
+                    items:
+                      type: object
+                      properties:
+                        id: {type: integer, format: int64}
+                        driver_user_id: {type: integer, format: int64}
+                        vehicle_id: {type: integer, format: int64}
+                        kind: {type: string, enum: [driving_licence, registration, insurance]}
+                        submitted_at: {type: string, format: date-time}
+                        reviewed_at: {type: string, format: date-time}
+                        findings: {type: array, items: {type: string}}
+                        ocr_expires_on: {type: string, format: date}
+                        expires_on: {type: string, format: date}
+                        decision: {type: string, enum: [approved, rejected]}
+        '400': {description: Invalid pagination cursor.}
+        '401': {$ref: '#/components/responses/AuthFailure'}
+        '403': {description: Driver administrator access is required.}
+        '404': {description: Driver administration is disabled.}
+        '503': {description: Driver administration is temporarily unavailable.}
+  /admin/driver-documents/{id}/approve:
+    post:
+      summary: Approve the latest document after manual review
+      security:
+        - bearerAuth: []
+      parameters:
+        - $ref: '#/components/parameters/DriverAdminTarget'
+      requestBody:
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                expires_on: {type: string, format: date, description: Confirmed expiry. Defaults to the OCR expiry when present.}
+      responses:
+        '204': {description: Approval recorded.}
+        '400': {description: Invalid ID or expiry date.}
+        '401': {$ref: '#/components/responses/AuthFailure'}
+        '403': {description: Driver administrator access is required.}
+        '404': {description: Administration is disabled or the document was not found.}
+        '409': {description: The document has been superseded.}
+        '503': {description: Driver administration is temporarily unavailable.}
+  /admin/driver-documents/{id}/reject:
+    post:
+      summary: Reject the latest document after manual review
+      security:
+        - bearerAuth: []
+      parameters:
+        - $ref: '#/components/parameters/DriverAdminTarget'
+      responses:
+        '204': {description: Rejection recorded.}
+        '400': {description: Invalid ID.}
+        '401': {$ref: '#/components/responses/AuthFailure'}
+        '403': {description: Driver administrator access is required.}
+        '404': {description: Administration is disabled or the document was not found.}
+        '409': {description: The document has been superseded.}
+        '503': {description: Driver administration is temporarily unavailable.}
+  /admin/users/{id}/avatar:
+    delete:
+      summary: Remove a user's avatar and queue private storage cleanup
+      security:
+        - bearerAuth: []
+      parameters:
+        - $ref: '#/components/parameters/DriverAdminTarget'
+      responses:
+        '204': {description: Avatar removed.}
+        '400': {description: Invalid ID.}
+        '401': {$ref: '#/components/responses/AuthFailure'}
+        '403': {description: Driver administrator access is required.}
+        '404': {description: Administration is disabled or the user was not found.}
+        '503': {description: Avatar storage or driver administration is temporarily unavailable.}
+  /driver/status:
+    get:
+      summary: Get the caller's driver verification status
+      description: >
+        Returns only the caller's status. Accounts without a driver profile receive `not_started`.
+        The nightly expiry sweep changes verified profiles to `expired` when an expired approval
+        leaves the driver without a complete valid set.
+      security:
+        - bearerAuth: []
+      responses:
+        '200':
+          description: Driver verification status for the authenticated account.
+          headers:
+            Cache-Control:
+              schema: {type: string, enum: [no-store]}
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [message, data]
+                properties:
+                  message: {type: string}
+                  data:
+                    type: object
+                    required: [status]
+                    properties:
+                      status:
+                        type: string
+                        enum: [not_started, submitted, needs_review, verified, rejected, expired]
+        '401':
+          $ref: '#/components/responses/AuthFailure'
+        '500':
+          description: Could not read the status. The error code is `driver_status_failed`.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/RequestPolicyError'
+        '503':
+          description: Authentication temporarily unavailable. The error code is `auth_unavailable`.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/RequestPolicyError'
+  /places/saved:
+    get:
+      summary: List the caller's saved places
+      security:
+        - bearerAuth: []
+      responses:
+        '200':
+          description: Saved places in newest-first order, or an empty array.
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [message, data]
+                properties:
+                  message: {type: string}
+                  data:
+                    type: array
+                    items:
+                      $ref: '#/components/schemas/SavedPlace'
+        '401':
+          $ref: '#/components/responses/AuthFailure'
+    post:
+      summary: Create a saved place for the caller
+      security:
+        - bearerAuth: []
+      requestBody:
+        $ref: '#/components/requestBodies/SavedPlaceInput'
+      responses:
+        '201':
+          $ref: '#/components/responses/SavedPlaceCreated'
+        '400':
+          description: Invalid label, address, or coordinates.
+        '401':
+          $ref: '#/components/responses/AuthFailure'
+  /places/saved/{id}:
+    parameters:
+      - name: id
+        in: path
+        required: true
+        schema: {type: integer, format: int64, minimum: 1}
+    get:
+      summary: Retrieve the caller's saved place
+      security:
+        - bearerAuth: []
+      responses:
+        '200':
+          $ref: '#/components/responses/SavedPlace'
+        '400':
+          description: Invalid place ID.
+        '401':
+          $ref: '#/components/responses/AuthFailure'
+        '404':
+          description: Place not found for this caller.
+    put:
+      summary: Replace the caller's saved place
+      security:
+        - bearerAuth: []
+      requestBody:
+        $ref: '#/components/requestBodies/SavedPlaceInput'
+      responses:
+        '200':
+          $ref: '#/components/responses/SavedPlace'
+        '400':
+          description: Invalid place ID, label, address, or coordinates.
+        '401':
+          $ref: '#/components/responses/AuthFailure'
+        '404':
+          description: Place not found for this caller.
+    delete:
+      summary: Delete the caller's saved place
+      security:
+        - bearerAuth: []
+      responses:
+        '204':
+          description: Saved place deleted.
+        '400':
+          description: Invalid place ID.
+        '401':
+          $ref: '#/components/responses/AuthFailure'
+        '404':
+          description: Place not found for this caller.
+  /notifications/{id}/read:
+    put:
+      summary: Mark a caller-owned notification as read
+      security:
+      - bearerAuth: []
+      responses:
+        '200':
+          description: Acknowledges the request. An unavailable ID changes no rows.
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  message:
+                    type: string
+                required:
+                - message
+        '401':
+          $ref: '#/components/responses/LegacyAuthFailure'
+        '500':
+          description: Request could not be completed.
+        '400':
+          description: Invalid arguments or the caller lacks access to the requested
+            resource.
+      parameters:
+      - name: id
+        in: path
+        required: true
+        schema:
+          type: integer
+          format: int64
+          minimum: 1
+  /notifications/read-all:
+    put:
+      summary: Mark all caller-owned notifications as read
+      security:
+      - bearerAuth: []
+      responses:
+        '200':
+          description: Notifications marked as read.
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  message:
+                    type: string
+                required:
+                - message
+        '401':
+          $ref: '#/components/responses/LegacyAuthFailure'
+        '500':
+          description: Request could not be completed.
+  /notifications/unread-count:
+    get:
+      summary: Count individual unread notifications
+      security:
+      - bearerAuth: []
+      responses:
+        '200':
+          description: Unread count for the caller.
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  message:
+                    type: string
+                  data:
+                    type: object
+                    properties:
+                      unread_count:
+                        type: integer
+                    required:
+                    - unread_count
+                required:
+                - message
+                - data
+        '401':
+          $ref: '#/components/responses/LegacyAuthFailure'
+        '500':
+          description: Request could not be completed.
+  /push/unregister:
+    post:
+      summary: Deactivate the caller-owned device registration
+      security:
+      - bearerAuth: []
+      responses:
+        '200':
+          description: Device unregistered.
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  message:
+                    type: string
+                required:
+                - message
+        '401':
+          $ref: '#/components/responses/LegacyAuthFailure'
+        '500':
+          description: Request could not be completed.
+        '400':
+          description: Invalid arguments or the caller lacks access to the requested
+            resource.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                token:
+                  type: string
+                  writeOnly: true
+              required:
+              - token
+      description: Available when the server initializes FCM.
+  /push/devices:
+    get:
+      summary: List device tokens for the caller
+      security:
+      - bearerAuth: []
+      responses:
+        '200':
+          description: Caller-owned device registrations. Treat token values as sensitive.
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  message:
+                    type: string
+                  data:
+                    type: object
+                    properties:
+                      tokens:
+                        type: array
+                        nullable: true
+                        items:
+                          type: object
+                          properties:
+                            id:
+                              type: integer
+                            user_id:
+                              type: integer
+                            token:
+                              type: string
+                            platform:
+                              type: string
+                            is_active:
+                              type: boolean
+                            last_used:
+                              type: string
+                              format: date-time
+                            created_at:
+                              type: string
+                              format: date-time
+                            updated_at:
+                              type: string
+                              format: date-time
+                      count:
+                        type: integer
+                required:
+                - message
+                - data
+        '401':
+          $ref: '#/components/responses/LegacyAuthFailure'
+        '500':
+          description: Request could not be completed.
+      description: Available when the server initializes FCM.
+  /rides/my:
+    get:
+      summary: List the caller’s created and joined rides
+      security:
+      - bearerAuth: []
+      responses:
+        '200':
+          description: Created rides followed by joined rides.
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  message:
+                    type: string
+                  data:
+                    type: array
+                    nullable: true
+                    items:
+                      type: object
+                required:
+                - message
+                - data
+        '401':
+          $ref: '#/components/responses/LegacyAuthFailure'
+        '500':
+          description: Request could not be completed.
+  /ride/{id}/start:
+    post:
+      summary: Start a ride you drive
+      security:
+      - bearerAuth: []
+      responses:
+        '200':
+          description: Ride started.
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  message:
+                    type: string
+                required:
+                - message
+        '401':
+          $ref: '#/components/responses/LegacyAuthFailure'
+        '500':
+          description: Request could not be completed.
+        '400':
+          description: Invalid arguments or the caller lacks access to the requested
+            resource.
+      parameters:
+      - name: id
+        in: path
+        required: true
+        schema:
+          type: integer
+          format: int64
+          minimum: 1
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                estimated_duration:
+                  type: integer
+                  minimum: 1
+                  maximum: 600
+                latitude:
+                  type: number
+                longitude:
+                  type: number
+              required:
+              - estimated_duration
+  /ride/{id}/complete:
+    post:
+      summary: Complete a started ride you drive
+      security:
+      - bearerAuth: []
+      responses:
+        '200':
+          description: Ride completed.
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  message:
+                    type: string
+                required:
+                - message
+        '401':
+          $ref: '#/components/responses/LegacyAuthFailure'
+        '500':
+          description: Request could not be completed.
+        '400':
+          description: Invalid arguments or the caller lacks access to the requested
+            resource.
+      parameters:
+      - name: id
+        in: path
+        required: true
+        schema:
+          type: integer
+          format: int64
+          minimum: 1
+  /ride/{id}/chat/send:
+    post:
+      summary: Send a message to ride participants
+      security:
+      - bearerAuth: []
+      responses:
+        '200':
+          description: Message sent.
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  message:
+                    type: string
+                  data:
+                    $ref: '#/components/schemas/ChatMessage'
+                required:
+                - message
+                - data
+        '401':
+          $ref: '#/components/responses/LegacyAuthFailure'
+        '500':
+          description: Request could not be completed.
+        '400':
+          description: Invalid arguments or the caller lacks access to the requested
+            resource.
+      parameters:
+      - name: id
+        in: path
+        required: true
+        schema:
+          type: integer
+          format: int64
+          minimum: 1
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                message:
+                  type: string
+                  minLength: 1
+                  maxLength: 500
+              required:
+              - message
+  /ride/{id}/chat/history:
+    get:
+      summary: Read participant-only ride chat history
+      security:
+      - bearerAuth: []
+      responses:
+        '200':
+          description: Chat history.
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  message:
+                    type: string
+                  data:
+                    type: object
+                    properties:
+                      messages:
+                        type: array
+                        items:
+                          $ref: '#/components/schemas/ChatMessage'
+                      count:
+                        type: integer
+                    required:
+                    - messages
+                    - count
+                required:
+                - message
+                - data
+        '401':
+          $ref: '#/components/responses/LegacyAuthFailure'
+        '500':
+          description: Request could not be completed.
+        '400':
+          description: Invalid arguments or the caller lacks access to the requested
+            resource.
+      parameters:
+      - name: id
+        in: path
+        required: true
+        schema:
+          type: integer
+          format: int64
+          minimum: 1
+      - name: limit
+        in: query
+        schema:
+          type: integer
+          default: 50
+      - name: offset
+        in: query
+        schema:
+          type: integer
+          default: 0
+  /ride/{id}/chat/mark-read:
+    post:
+      summary: Mark ride chat as read for the caller
+      security:
+      - bearerAuth: []
+      responses:
+        '200':
+          description: Chat marked as read.
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  message:
+                    type: string
+                required:
+                - message
+        '401':
+          $ref: '#/components/responses/LegacyAuthFailure'
+        '500':
+          description: Request could not be completed.
+        '400':
+          description: Invalid arguments or the caller lacks access to the requested
+            resource.
+      parameters:
+      - name: id
+        in: path
+        required: true
+        schema:
+          type: integer
+          format: int64
+          minimum: 1
+  /ride/{id}/chat/can-send:
+    get:
+      summary: Check whether the caller can send to ride chat
+      security:
+      - bearerAuth: []
+      responses:
+        '200':
+          description: Chat eligibility.
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  message:
+                    type: string
+                  data:
+                    type: object
+                    properties:
+                      can_send:
+                        type: boolean
+                      reason:
+                        type: string
+                    required:
+                    - can_send
+                    - reason
+                required:
+                - message
+                - data
+        '401':
+          $ref: '#/components/responses/LegacyAuthFailure'
+        '500':
+          description: Request could not be completed.
+        '400':
+          description: Invalid arguments or the caller lacks access to the requested
+            resource.
+      parameters:
+      - name: id
+        in: path
+        required: true
+        schema:
+          type: integer
+          format: int64
+          minimum: 1
+  /subscription/{id}/chat/send:
+    post:
+      summary: Send a message to subscription participants
+      security:
+      - bearerAuth: []
+      responses:
+        '200':
+          description: Message sent.
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  message:
+                    type: string
+                  data:
+                    $ref: '#/components/schemas/ChatMessage'
+                required:
+                - message
+                - data
+        '401':
+          $ref: '#/components/responses/LegacyAuthFailure'
+        '500':
+          description: Request could not be completed.
+        '400':
+          description: Invalid arguments or the caller lacks access to the requested
+            resource.
+      parameters:
+      - name: id
+        in: path
+        required: true
+        schema:
+          type: integer
+          format: int64
+          minimum: 1
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                message:
+                  type: string
+                  minLength: 1
+                  maxLength: 500
+              required:
+              - message
+  /subscription/{id}/chat/history:
+    get:
+      summary: Read participant-only subscription chat history
+      security:
+      - bearerAuth: []
+      responses:
+        '200':
+          description: Chat history.
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  message:
+                    type: string
+                  data:
+                    type: object
+                    properties:
+                      messages:
+                        type: array
+                        items:
+                          $ref: '#/components/schemas/ChatMessage'
+                      count:
+                        type: integer
+                    required:
+                    - messages
+                    - count
+                required:
+                - message
+                - data
+        '401':
+          $ref: '#/components/responses/LegacyAuthFailure'
+        '500':
+          description: Request could not be completed.
+        '400':
+          description: Invalid arguments or the caller lacks access to the requested
+            resource.
+      parameters:
+      - name: id
+        in: path
+        required: true
+        schema:
+          type: integer
+          format: int64
+          minimum: 1
+      - name: limit
+        in: query
+        schema:
+          type: integer
+          default: 50
+      - name: offset
+        in: query
+        schema:
+          type: integer
+          default: 0
+  /subscription/{id}/chat/mark-read:
+    post:
+      summary: Mark subscription chat as read for the caller
+      security:
+      - bearerAuth: []
+      responses:
+        '200':
+          description: Chat marked as read.
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  message:
+                    type: string
+                required:
+                - message
+        '401':
+          $ref: '#/components/responses/LegacyAuthFailure'
+        '500':
+          description: Request could not be completed.
+        '400':
+          description: Invalid arguments or the caller lacks access to the requested
+            resource.
+      parameters:
+      - name: id
+        in: path
+        required: true
+        schema:
+          type: integer
+          format: int64
+          minimum: 1
+  /subscription/{id}/chat/can-send:
+    get:
+      summary: Check whether the caller can send to subscription chat
+      security:
+      - bearerAuth: []
+      responses:
+        '200':
+          description: Chat eligibility.
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  message:
+                    type: string
+                  data:
+                    type: object
+                    properties:
+                      can_send:
+                        type: boolean
+                      reason:
+                        type: string
+                    required:
+                    - can_send
+                    - reason
+                required:
+                - message
+                - data
+        '401':
+          $ref: '#/components/responses/LegacyAuthFailure'
+        '500':
+          description: Request could not be completed.
+        '400':
+          description: Invalid arguments or the caller lacks access to the requested
+            resource.
+      parameters:
+      - name: id
+        in: path
+        required: true
+        schema:
+          type: integer
+          format: int64
+          minimum: 1
+components:
+  requestBodies:
+    SavedPlaceInput:
+      required: true
+      content:
+        application/json:
+          schema:
+            $ref: '#/components/schemas/SavedPlaceInput'
+  parameters:
+    RideIdempotencyKey:
+      name: Idempotency-Key
+      in: header
+      description: >
+        Optional account-scoped key. For 24 hours a matching successful request replays its
+        stored response. Use a new key for each intended mutation. Reusing a key for a different
+        operation, target ride, or creation input returns HTTP 409.
+      schema: {type: string, minLength: 1, maxLength: 128, pattern: '^[A-Za-z0-9._:-]+$'}
+    DriverAdminTarget:
+      name: id
+      in: path
+      required: true
+      schema: {type: integer, format: int64, minimum: 1}
+    RefreshRotation:
+      name: X-Refresh-Rotation
+      in: header
+      description: Send 1 when the client can persist a new refresh token. Rotation remains enabled for that session.
+      schema: {type: string, enum: ['1']}
+  responses:
+    PlaceSettings:
+      description: Home and work places resolved from the caller's current saved places.
+      content:
+        application/json:
+          schema:
+            type: object
+            required: [message, data]
+            properties:
+              message: {type: string}
+              data:
+                type: object
+                required: [home, work]
+                properties:
+                  home:
+                    description: A saved place, or null.
+                  work:
+                    description: A saved place, or null.
+    SavedPlaceCreated:
+      description: Saved place created.
+      headers:
+        Location:
+          description: Path of the saved place.
+          schema: {type: string}
+      content:
+        application/json:
+          schema:
+            $ref: '#/components/schemas/SavedPlaceResponse'
+    SavedPlace:
+      description: The requested saved place.
+      content:
+        application/json:
+          schema:
+            $ref: '#/components/schemas/SavedPlaceResponse'
+    UserProfile:
+      description: Profile retrieved successfully.
+      content:
+        application/json:
+          schema:
+            type: object
+            required: [message, data]
+            properties:
+              message: {type: string}
+              data:
+                type: object
+                required: [avatar_url]
+                properties:
+                  avatar_url:
+                    type: string
+                    format: uri
+                    nullable: true
+                    description: Published avatar URL on the configured CDN. Null indicates that the client should display initials.
+                  email_verified:
+                    type: boolean
+                    description: Present on GET /me. The configured re-verification period can still require a fresh OTP.
+    EmailVerificationRequired:
+      description: The current account email must be verified or re-verified before this action.
+      content:
+        application/json:
+          schema:
+            $ref: '#/components/schemas/RequestPolicyError'
+          example:
+            error: {code: email_verification_required, message: Verify your institute email address to continue}
+    EmailVerificationUnavailable:
+      description: The API could not check email verification.
+      content:
+        application/json:
+          schema:
+            $ref: '#/components/schemas/RequestPolicyError'
+          example:
+            error: {code: verification_unavailable, message: Email verification temporarily unavailable}
+    RideVerificationRequired:
+      description: Verify the account email or upload the profile photo required by the operator.
+      content:
+        application/json:
+          schema:
+            $ref: '#/components/schemas/RequestPolicyError'
+          examples:
+            email:
+              value:
+                error: {code: email_verification_required, message: Verify your institute email address to continue}
+            avatar:
+              value:
+                error: {code: avatar_required, message: Upload a profile photo to continue}
+    RideVerificationUnavailable:
+      description: The API could not check email verification or the published avatar.
+      content:
+        application/json:
+          schema:
+            $ref: '#/components/schemas/RequestPolicyError'
+          examples:
+            email:
+              value:
+                error: {code: verification_unavailable, message: Email verification temporarily unavailable}
+            avatar:
+              value:
+                error: {code: avatar_status_unavailable, message: Could not check your profile photo}
+    ChatRooms:
+      description: Chat rooms visible to the caller with the other user's photo for each room.
+      content:
+        application/json:
+          schema:
+            type: object
+            properties:
+              message: {type: string}
+              data:
+                type: object
+                properties:
+                  count: {type: integer}
+                  chat_rooms:
+                    type: array
+                    nullable: true
+                    items:
+                      type: object
+                      required: [other_user_id, other_user_name, avatar_url]
+                      properties:
+                        other_user_id: {type: integer, format: int64}
+                        other_user_name: {type: string}
+                        from_location: {type: string}
+                        to_location: {type: string}
+                        is_driver: {type: boolean}
+                        ride_status: {type: string, description: Present on one-off ride chat rooms.}
+                        status: {type: string, description: Present on recurring ride chat rooms.}
+                        unread_count: {type: integer, minimum: 0}
+                        last_message_time: {type: string, format: date-time}
+                        departure_time:
+                          type: string
+                          description: ISO-8601 timestamp for one-off rides or HH:MM time for recurring rides.
+                        avatar_url:
+                          $ref: '#/components/schemas/AvatarURL'
+    EmailDomainNotAllowed:
+      description: The request or account email does not meet the institute email policy.
+      content:
+        application/json:
+          schema:
+            type: object
+            required: [error, code]
+            properties:
+              error: {type: string, example: Email domain is not allowed}
+              code: {type: string, enum: [email_domain_not_allowed]}
+    AuthFailure:
+      description: The credential is expired, missing, invalid, or revoked.
+      content:
+        application/json:
+          schema:
+            type: object
+            required: [error]
+            properties:
+              error:
+                type: object
+                required: [code, message]
+                properties:
+                  code: {type: string, enum: [token_expired, token_invalid]}
+                  message: {type: string}
+    LegacyAuthFailure:
+      description: The credential is expired, missing, invalid, or revoked.
+      headers:
+        X-Auth-Error-Code:
+          schema: {type: string, enum: [token_expired, token_invalid]}
+      content:
+        application/json:
+          schema:
+            type: object
+            required: [error, code]
+            properties:
+              error: {type: string}
+              code: {type: string, enum: [token_expired, token_invalid]}
+    BodyTooLarge:
+      description: HTTP 413. Request body exceeds 1 MiB.
+      content:
+        application/json:
+          schema:
+            $ref: '#/components/schemas/RequestPolicyError'
+          example:
+            error: {code: body_too_large, message: Request body exceeds 1 MiB}
+    AuthRateLimited:
+      description: HTTP 429. The client IP exhausted its shared authentication request budget.
+      headers:
+        Retry-After:
+          description: Minimum wait in seconds before retrying.
+          schema: {type: integer, example: 1}
+      content:
+        application/json:
+          schema:
+            $ref: '#/components/schemas/RequestPolicyError'
+          example:
+            error: {code: rate_limited, message: Too many authentication requests}
+    DriverDocumentRateLimited:
+      description: HTTP 429. The account exhausted its shared upload authorization and submission budget.
+      headers:
+        Retry-After:
+          schema: {type: integer, example: 1}
+      content:
+        application/json:
+          schema:
+            $ref: '#/components/schemas/RequestPolicyError'
+          example:
+            error: {code: rate_limited, message: Too many driver document requests}
+    RideIdempotencyConflict:
+      description: An unexpired key has already been used for a different ride operation or input.
+      content:
+        application/json:
+          schema: {$ref: '#/components/schemas/RequestPolicyError'}
+          example:
+            error: {code: idempotency_key_conflict, message: Idempotency key already used for a different ride request}
+  securitySchemes:
+    bearerAuth:
+      type: http
+      scheme: bearer
+      bearerFormat: JWT
+      description: >
+        Use the access token for bearer authentication. Send the refresh token only
+        to the refresh endpoint. Rotating sessions issue 15-minute access tokens.
+        Existing non-rotating sessions keep the 24-hour access-token lifetime.
+  schemas:
+    ChatMessage:
+      type: object
+      required: [id, ride_id, sender_id, message, created_at, is_mine, is_read, sender]
+      properties:
+        id: {type: integer}
+        ride_id: {type: integer, description: Subscription ID in subscription chat.}
+        sender_id: {type: integer}
+        message: {type: string}
+        created_at: {type: string, format: date-time}
+        is_mine: {type: boolean}
+        is_read: {type: boolean}
+        sender:
+          type: object
+          required: [id, full_name, avatar_url]
+          properties:
+            id: {type: integer}
+            full_name: {type: string}
+            avatar_url: {$ref: '#/components/schemas/AvatarURL'}
+    AvatarURL:
+      type: string
+      format: uri
+      nullable: true
+      description: Published avatar URL on the configured CDN. Use initials when null.
+    PlacePoint:
+      type: object
+      required: [address, latitude, longitude]
+      properties:
+        address: {type: string}
+        latitude: {type: number, minimum: -90, maximum: 90}
+        longitude: {type: number, minimum: -180, maximum: 180}
+    SavedPlaceInput:
+      type: object
+      required: [label, address, latitude, longitude]
+      properties:
+        label: {type: string, minLength: 1, maxLength: 80}
+        address: {type: string, minLength: 1, maxLength: 255}
+        latitude: {type: number, minimum: -90, maximum: 90}
+        longitude: {type: number, minimum: -180, maximum: 180}
+    SavedPlace:
+      allOf:
+        - $ref: '#/components/schemas/SavedPlaceInput'
+        - type: object
+          required: [id, created_at, updated_at]
+          properties:
+            id: {type: integer, format: int64, minimum: 1}
+            created_at: {type: string, format: date-time}
+            updated_at: {type: string, format: date-time}
+    SavedPlaceResponse:
+      type: object
+      required: [message, data]
+      properties:
+        message: {type: string}
+        data:
+          $ref: '#/components/schemas/SavedPlace'
+    RequestPolicyError:
+      type: object
+      required: [error]
+      properties:
+        error:
+          type: object
+          required: [code, message]
+          properties:
+            code: {type: string}
+            message: {type: string}
+    ProbeStatus:
+      type: object
+      required: [status]
+      properties:
+        status:
+          type: string
+          enum: [ok, ready]

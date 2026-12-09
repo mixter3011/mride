@@ -2,6 +2,12 @@
 <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
 <plist version="1.0">
 <dict>
+	<key>CLIENT_ID</key>
+	<string>233069899358-lcf0d10gsq6u4hkvclhbjl9s7viv3i9n.apps.googleusercontent.com</string>
+	<key>REVERSED_CLIENT_ID</key>
+	<string>com.googleusercontent.apps.233069899358-lcf0d10gsq6u4hkvclhbjl9s7viv3i9n</string>
+	<key>ANDROID_CLIENT_ID</key>
+	<string>233069899358-tq88g7g1444hne6u4hqpqc7r2uijmhh5.apps.googleusercontent.com</string>
 	<key>API_KEY</key>
 	<string>AIzaSyBsWLYuhvBf05uswSxnurWXd77SKl4CdjU</string>
 	<key>GCM_SENDER_ID</key>
@@ -9,7 +15,7 @@
 	<key>PLIST_VERSION</key>
 	<string>1</string>
 	<key>BUNDLE_ID</key>
-	<string>com.example.mride</string>
+	<string>com.mriirs.mride</string>
 	<key>PROJECT_ID</key>
 	<string>mridefront</string>
 	<key>STORAGE_BUCKET</key>
@@ -25,6 +31,6 @@
 	<key>IS_SIGNIN_ENABLED</key>
 	<true></true>
 	<key>GOOGLE_APP_ID</key>
-	<string>1:233069899358:ios:c9884aff4bbe5629ba4ecf</string>
+	<string>1:233069899358:ios:0819de928ae21828ba4ecf</string>
 </dict>
 </plist>

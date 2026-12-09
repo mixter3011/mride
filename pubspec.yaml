@@ -1,5 +1,5 @@
 name: mride
-description: "A new Flutter project."
+description: "Sustainable Commute."
 publish_to: 'none'
 version: 1.0.0+1
 
@@ -29,6 +29,11 @@ dependencies:
   flutter_map: ^8.1.1
   latlong2: ^0.9.1
   awesome_snackbar_content: ^0.1.7
+  flutter_dotenv: ^5.2.1
+  web_socket_channel: ^3.0.3
+  url_launcher: ^6.3.2
+  http: ^1.6.0
+  google_sign_in: ^7.2.0
 
 dev_dependencies:
   flutter_test:
@@ -42,6 +47,7 @@ flutter:
 
   assets:
     - assets/fonts/
+    - .env
     - assets/lottie/
     - assets/images/
     - assets/icon/  

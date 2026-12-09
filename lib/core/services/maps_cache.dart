@@ -6,10 +6,39 @@ class MapCacheService {
   static const String _mapStyleKey = 'cached_map_style';
   static const String _cameraPositionKey = 'cached_camera_position';
   static const String _markersKey = 'cached_markers';
+  static const String _lastCacheTimeKey = 'last_cache_time';
   static const Duration _cacheValidDuration = Duration(hours: 6);
+
+  Future<bool> _isCacheValid() async {
+    try {
+      final prefs = await SharedPreferences.getInstance();
+      final lastCacheTime = prefs.getInt(_lastCacheTimeKey);
+
+      if (lastCacheTime == null) return false;
+
+      final cacheTime = DateTime.fromMillisecondsSinceEpoch(lastCacheTime);
+      final now = DateTime.now();
+
+      return now.difference(cacheTime) < _cacheValidDuration;
+    } catch (e) {
+      return false;
+    }
+  }
+
+  Future<void> _updateCacheTime() async {
+    try {
+      final prefs = await SharedPreferences.getInstance();
+      await prefs.setInt(
+        _lastCacheTimeKey,
+        DateTime.now().millisecondsSinceEpoch,
+      );
+    } catch (e) {}
+  }
 
   Future<String?> getCachedMapStyle() async {
     try {
+      if (!await _isCacheValid()) return null;
+
       final prefs = await SharedPreferences.getInstance();
       return prefs.getString(_mapStyleKey);
     } catch (e) {
@@ -21,11 +50,14 @@ class MapCacheService {
     try {
       final prefs = await SharedPreferences.getInstance();
       await prefs.setString(_mapStyleKey, mapStyle);
+      await _updateCacheTime();
     } catch (e) {}
   }
 
   Future<CameraPosition?> getCachedCameraPosition() async {
     try {
+      if (!await _isCacheValid()) return null;
+
       final prefs = await SharedPreferences.getInstance();
       final cameraJson = prefs.getString(_cameraPositionKey);
 
@@ -60,11 +92,14 @@ class MapCacheService {
       };
 
       await prefs.setString(_cameraPositionKey, jsonEncode(cameraData));
+      await _updateCacheTime();
     } catch (e) {}
   }
 
   Future<Set<Marker>?> getCachedMarkers() async {
     try {
+      if (!await _isCacheValid()) return null;
+
       final prefs = await SharedPreferences.getInstance();
       final markersJson = prefs.getString(_markersKey);
 
@@ -115,6 +150,7 @@ class MapCacheService {
           .toList();
 
       await prefs.setString(_markersKey, jsonEncode(markersList));
+      await _updateCacheTime();
     } catch (e) {}
   }
 
@@ -124,6 +160,7 @@ class MapCacheService {
       await prefs.remove(_mapStyleKey);
       await prefs.remove(_cameraPositionKey);
       await prefs.remove(_markersKey);
+      await prefs.remove(_lastCacheTimeKey);
     } catch (e) {}
   }
 }

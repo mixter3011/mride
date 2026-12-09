@@ -46,3 +46,6 @@ app.*.map.json
 
 .env
 /ios/.env
+
+android/key.properties
+upload-keystore.jks

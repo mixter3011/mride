@@ -52,7 +52,7 @@ class DefaultFirebaseOptions {
 
   static const FirebaseOptions android = FirebaseOptions(
     apiKey: 'AIzaSyDHN_nwm80atKR-eT706_EUkzSaS8-1i5E',
-    appId: '1:233069899358:android:0e118c6e8943cd86ba4ecf',
+    appId: '1:233069899358:android:b56e6fb5ce2b67f7ba4ecf',
     messagingSenderId: '233069899358',
     projectId: 'mridefront',
     storageBucket: 'mridefront.firebasestorage.app',
@@ -60,20 +60,20 @@ class DefaultFirebaseOptions {
 
   static const FirebaseOptions ios = FirebaseOptions(
     apiKey: 'AIzaSyBsWLYuhvBf05uswSxnurWXd77SKl4CdjU',
-    appId: '1:233069899358:ios:c9884aff4bbe5629ba4ecf',
+    appId: '1:233069899358:ios:0819de928ae21828ba4ecf',
     messagingSenderId: '233069899358',
     projectId: 'mridefront',
     storageBucket: 'mridefront.firebasestorage.app',
-    iosBundleId: 'com.example.mride',
+    iosBundleId: 'com.mriirs.mride',
   );
 
   static const FirebaseOptions macos = FirebaseOptions(
     apiKey: 'AIzaSyBsWLYuhvBf05uswSxnurWXd77SKl4CdjU',
-    appId: '1:233069899358:ios:c9884aff4bbe5629ba4ecf',
+    appId: '1:233069899358:ios:0819de928ae21828ba4ecf',
     messagingSenderId: '233069899358',
     projectId: 'mridefront',
     storageBucket: 'mridefront.firebasestorage.app',
-    iosBundleId: 'com.example.mride',
+    iosBundleId: 'com.mriirs.mride',
   );
 
   static const FirebaseOptions windows = FirebaseOptions(

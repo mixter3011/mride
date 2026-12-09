@@ -1,0 +1,301 @@
+<!DOCTYPE html><html lang="en"><head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Profile &amp; Settings — MRIDE</title>
+  <script src="https://cdn.tailwindcss.com?plugins=forms,container-queries"></script>
+  <script id="tailwind-config">/** @type {import('tailwindcss').Config} */
+globalThis.tailwind = globalThis.tailwind || {};
+globalThis.tailwind.config = {
+  darkMode: 'class',
+  theme: {
+    extend: {
+      colors: {
+        'light-primary': '#004AC6',
+        'light-on-primary': '#FFFFFF',
+        'light-primary-container': '#2563EB',
+        'light-on-primary-container': '#EEEFFF',
+        'light-secondary': '#495C95',
+        'light-on-secondary': '#FFFFFF',
+        'light-secondary-container': '#DBE1FF',
+        'light-on-secondary-container': '#182D63',
+        'light-tertiary': '#943700',
+        'light-on-tertiary': '#FFFFFF',
+        'light-tertiary-container': '#FFDBCD',
+        'light-on-tertiary-container': '#360F00',
+        'light-success': '#0E7C4B',
+        'light-on-success': '#FFFFFF',
+        'light-success-container': '#D1FAE5',
+        'light-on-success-container': '#064E3B',
+        'light-warning': '#B45309',
+        'light-on-warning': '#FFFFFF',
+        'light-warning-container': '#FEF3C7',
+        'light-on-warning-container': '#78350F',
+        'light-error': '#BA1A1A',
+        'light-on-error': '#FFFFFF',
+        'light-error-container': '#FFDAD6',
+        'light-on-error-container': '#93000A',
+        'light-background': '#FAF8FF',
+        'light-on-background': '#191B23',
+        'light-surface': '#FAF8FF',
+        'light-surface-dim': '#D9D9E5',
+        'light-surface-bright': '#FFFFFF',
+        'light-surface-container-lowest': '#FFFFFF',
+        'light-surface-container-low': '#F3F3FE',
+        'light-surface-container': '#EDEDF9',
+        'light-surface-container-high': '#E7E7F3',
+        'light-surface-container-highest': '#E1E2ED',
+        'light-on-surface': '#191B23',
+        'light-surface-variant': '#DFE1F4',
+        'light-on-surface-variant': '#434655',
+        'light-outline': '#737686',
+        'light-outline-variant': '#C3C6D7',
+        'light-inverse-surface': '#2E3039',
+        'light-inverse-on-surface': '#F0F0FB',
+        'light-inverse-primary': '#B4C5FF',
+        'dark-primary': '#B4C5FF',
+        'dark-on-primary': '#002A78',
+        'dark-primary-container': '#2563EB',
+        'dark-on-primary-container': '#EEEFFF',
+        'dark-secondary': '#B4C5FF',
+        'dark-on-secondary': '#182D63',
+        'dark-secondary-container': '#33467E',
+        'dark-on-secondary-container': '#DBE1FF',
+        'dark-tertiary': '#FFB596',
+        'dark-on-tertiary': '#581E00',
+        'dark-tertiary-container': '#7D2D00',
+        'dark-on-tertiary-container': '#FFDBCD',
+        'dark-success': '#6EE7B7',
+        'dark-on-success': '#003822',
+        'dark-success-container': '#065F46',
+        'dark-on-success-container': '#D1FAE5',
+        'dark-warning': '#FCD34D',
+        'dark-on-warning': '#451A03',
+        'dark-warning-container': '#78350F',
+        'dark-on-warning-container': '#FEF3C7',
+        'dark-error': '#FFB4AB',
+        'dark-on-error': '#690005',
+        'dark-error-container': '#93000A',
+        'dark-on-error-container': '#FFDAD6',
+        'dark-background': '#11131B',
+        'dark-on-background': '#E1E2ED',
+        'dark-surface': '#11131B',
+        'dark-surface-dim': '#11131B',
+        'dark-surface-bright': '#373942',
+        'dark-surface-container-lowest': '#0C0E16',
+        'dark-surface-container-low': '#191B23',
+        'dark-surface-container': '#1D1F27',
+        'dark-surface-container-high': '#282A32',
+        'dark-surface-container-highest': '#32343D',
+        'dark-on-surface': '#E1E2ED',
+        'dark-surface-variant': '#434655',
+        'dark-on-surface-variant': '#C3C6D7',
+        'dark-outline': '#8D90A0',
+        'dark-outline-variant': '#434655',
+        'dark-inverse-surface': '#E1E2ED',
+        'dark-inverse-on-surface': '#2E3039',
+        'dark-inverse-primary': '#0053DB',
+      },
+      borderRadius: {
+        'sm': '8px',
+        'DEFAULT': '12px',
+        'md': '12px',
+        'lg': '16px',
+        'xl': '24px',
+        'full': '9999px',
+      },
+      spacing: {
+        'xs': '4px',
+        'sm': '8px',
+        'md': '12px',
+        'lg': '16px',
+        'xl': '24px',
+        '2xl': '32px',
+        '3xl': '48px',
+      },
+      fontFamily: {
+        'display': ['"Plus Jakarta Sans"', 'sans-serif'],
+        'headline': ['"Plus Jakarta Sans"', 'sans-serif'],
+        'title': ['"Plus Jakarta Sans"', 'sans-serif'],
+        'body': ['"Instrument Sans"', 'sans-serif'],
+        'label': ['"Instrument Sans"', 'sans-serif'],
+        'caption': ['"Instrument Sans"', 'sans-serif'],
+        'mono': ['"Source Code Pro"', 'monospace'],
+      },
+      fontSize: {
+        'display-lg': ['36px', { lineHeight: '44px', letterSpacing: '-0.5px', fontWeight: '700' }],
+        'display-lg-mobile': ['30px', { lineHeight: '36px', letterSpacing: '-0.4px', fontWeight: '700' }],
+        'headline-lg': ['28px', { lineHeight: '34px', letterSpacing: '-0.3px', fontWeight: '700' }],
+        'headline-md': ['22px', { lineHeight: '28px', letterSpacing: '-0.2px', fontWeight: '700' }],
+        'title-lg': ['18px', { lineHeight: '24px', letterSpacing: '-0.1px', fontWeight: '600' }],
+        'title-md': ['16px', { lineHeight: '22px', letterSpacing: '0px', fontWeight: '600' }],
+        'body-lg': ['16px', { lineHeight: '24px', letterSpacing: '0px', fontWeight: '400' }],
+        'body-md': ['14px', { lineHeight: '20px', letterSpacing: '0px', fontWeight: '400' }],
+        'label-lg': ['14px', { lineHeight: '20px', letterSpacing: '0.1px', fontWeight: '600' }],
+        'label-md': ['12px', { lineHeight: '16px', letterSpacing: '0.2px', fontWeight: '600' }],
+        'caption': ['11px', { lineHeight: '14px', letterSpacing: '0.2px', fontWeight: '500' }],
+        'mono-md': ['14px', { lineHeight: '20px', letterSpacing: '0.4px', fontWeight: '600' }],
+      },
+      transitionDuration: {
+        'state-change': '100ms',
+        'toggle-slide': '180ms',
+        'sheet-snap': '280ms',
+        'confirmation-reveal': '320ms',
+      },
+      transitionDelay: {
+        'state-change': '0ms',
+        'toggle-slide': '0ms',
+        'sheet-snap': '0ms',
+        'confirmation-reveal': '0ms',
+      },
+      transitionTimingFunction: {
+        'state-change': 'ease-out',
+        'toggle-slide': 'cubic-bezier(0.2, 0, 0, 1)',
+        'sheet-snap': 'cubic-bezier(0.2, 0, 0, 1)',
+        'confirmation-reveal': 'cubic-bezier(0.2, 0, 0, 1)',
+      },
+    },
+  },
+};
+if (typeof module !== 'undefined') module.exports = globalThis.tailwind.config;
+</script>
+  <link href="https://fonts.googleapis.com/css2?family=Instrument+Sans:wght@400;500;600;700&amp;family=Plus+Jakarta+Sans:wght@600;700&amp;family=Source+Code+Pro:wght@600&amp;display=swap" rel="stylesheet">
+  <link href="https://fonts.googleapis.com/css2?family=Material+Symbols+Rounded:wght,FILL@100..700,0..1&amp;display=block" rel="stylesheet">
+  <style>.material-symbols-outlined, .material-symbols-rounded, .material-symbols-sharp, .material-icons { display: inline-block; width: 1em; height: 1em; line-height: 1 !important; box-sizing: content-box; overflow: hidden; white-space: nowrap; direction: ltr; vertical-align: middle; }</style>
+</head>
+<body class="bg-light-surface text-light-on-surface dark:bg-dark-surface dark:text-dark-on-surface font-body antialiased">
+  <div class="min-h-[884px] max-w-[390px] mx-auto flex flex-col justify-between bg-light-surface dark:bg-dark-surface" data-stitch-vh="min-h-[884px]===min-h-screen">
+    <div class="flex flex-col gap-lg px-lg pt-lg pb-xl">
+      <!-- Header with Single Edit Mode -->
+      <header class="flex items-center justify-between">
+        <h1 class="font-headline text-headline-lg text-light-on-surface dark:text-dark-on-surface">Profile</h1>
+        <button type="button" class="min-h-[48px] px-md rounded-md font-label text-label-lg text-light-primary dark:text-dark-primary">
+          Edit profile
+        </button>
+      </header>
+
+      <!-- Faculty Identity Card -->
+      <section class="p-lg rounded-lg bg-light-surface-container-lowest dark:bg-dark-surface-container border border-light-outline-variant/60 dark:border-dark-outline-variant/60 flex items-center gap-md">
+        <img src="https://lh3.googleusercontent.com/aida/ALJJyrBxSNSbBfl3_84FouPI_3Dc8mTnBVPQAvWZGGM8UTygeLQqARfXRf-HlT8w-8K8aUh-C2EWQ96QZyz5GrTdm-pJtO2QfDJX6gVgPjb9C8AT-TzkdptfgOjOFt1xwdodmtBm_I3UH3MRk9vnVzZ9lxx62e84xvNUQsdH8w-12XG9iOs6EFBwhy_KjMuIc8SQVJGnAUtOPfy-MygKTRyES2gYTKduG8YyIGiN_QaVmJ2xJGMjozE3XOB0kBY" alt="Dr. Sabyasachi Chakraborty" class="w-3xl h-3xl rounded-full object-cover shrink-0">
+        <div class="flex-1 min-w-0 flex flex-col gap-xs">
+          <div class="flex items-center gap-xs">
+            <h2 class="font-title text-title-lg text-light-on-surface dark:text-dark-on-surface truncate">Dr. Sabyasachi C.</h2>
+          </div>
+          <p class="font-body text-body-md text-light-on-surface-variant dark:text-dark-on-surface-variant truncate">sabyasachi.cse@mriirs.edu.in</p>
+          <div class="flex flex-wrap items-center gap-xs pt-xs">
+            <span class="inline-flex items-center gap-xs px-sm py-0.5 rounded-full bg-light-success-container text-light-on-success-container dark:bg-dark-success-container dark:text-dark-on-success-container font-caption text-caption">
+              <span class="material-symbols-rounded text-[14px]" style="font-variation-settings: &#39;FILL&#39; 1;" aria-hidden="true">verified</span>
+              Verified faculty
+            </span>
+            <span class="px-sm py-0.5 rounded-full bg-light-secondary-container text-light-on-secondary-container dark:bg-dark-secondary-container dark:text-dark-on-secondary-container font-caption text-caption">
+              CSE • 4.9 ★
+            </span>
+          </div>
+        </div>
+      </section>
+
+      <!-- Vehicle & Saved Places (Readable Addresses, Not Raw Coordinates) -->
+      <section class="flex flex-col gap-sm">
+        <h3 class="font-label text-label-md text-light-on-surface-variant dark:text-dark-on-surface-variant px-xs">Commute &amp; Vehicle</h3>
+        <div class="rounded-md bg-light-surface-container-lowest dark:bg-dark-surface-container border border-light-outline-variant/60 dark:border-dark-outline-variant/60 divide-y divide-light-outline-variant/50 dark:divide-dark-outline-variant/50">
+          <a href="#vehicle" class="min-h-[56px] px-lg py-md flex items-center justify-between gap-md">
+            <div class="flex items-center gap-md">
+              <span class="material-symbols-rounded text-[20px] text-light-primary dark:text-dark-primary" aria-hidden="true">directions_car</span>
+              <div>
+                <span class="block font-title text-title-md text-light-on-surface dark:text-dark-on-surface">Honda City (Silver)</span>
+                <span class="block font-mono text-mono-md text-light-on-surface-variant dark:text-dark-on-surface-variant">HR 51 BX 4821</span>
+              </div>
+            </div>
+            <span class="material-symbols-rounded text-[20px] text-light-outline dark:text-dark-outline" aria-hidden="true">chevron_right</span>
+          </a>
+
+          <a href="#saved-home" class="min-h-[56px] px-lg py-md flex items-center justify-between gap-md">
+            <div class="flex items-center gap-md">
+              <span class="material-symbols-rounded text-[20px] text-light-primary dark:text-dark-primary" aria-hidden="true">home_pin</span>
+              <div>
+                <span class="block font-title text-title-md text-light-on-surface dark:text-dark-on-surface">Home</span>
+                <span class="block font-body text-body-md text-light-on-surface-variant dark:text-dark-on-surface-variant">Sector 31, Faridabad, Haryana</span>
+              </div>
+            </div>
+            <span class="material-symbols-rounded text-[20px] text-light-outline dark:text-dark-outline" aria-hidden="true">chevron_right</span>
+          </a>
+
+          <a href="#saved-campus" class="min-h-[56px] px-lg py-md flex items-center justify-between gap-md">
+            <div class="flex items-center gap-md">
+              <span class="material-symbols-rounded text-[20px] text-light-success dark:text-dark-success" aria-hidden="true">school</span>
+              <div>
+                <span class="block font-title text-title-md text-light-on-surface dark:text-dark-on-surface">Campus</span>
+                <span class="block font-body text-body-md text-light-on-surface-variant dark:text-dark-on-surface-variant">MRIIRS Main Gate, Sector 43</span>
+              </div>
+            </div>
+            <span class="material-symbols-rounded text-[20px] text-light-outline dark:text-dark-outline" aria-hidden="true">chevron_right</span>
+          </a>
+        </div>
+      </section>
+
+      <!-- Preferences & Security -->
+      <section class="flex flex-col gap-sm">
+        <h3 class="font-label text-label-md text-light-on-surface-variant dark:text-dark-on-surface-variant px-xs">Preferences &amp; Account</h3>
+        <div class="rounded-md bg-light-surface-container-lowest dark:bg-dark-surface-container border border-light-outline-variant/60 dark:border-dark-outline-variant/60 divide-y divide-light-outline-variant/50 dark:divide-dark-outline-variant/50">
+          <div class="min-h-[52px] px-lg py-sm flex items-center justify-between">
+            <div class="flex items-center gap-md">
+              <span class="material-symbols-rounded text-[20px] text-light-on-surface-variant dark:text-dark-on-surface-variant" aria-hidden="true">dark_mode</span>
+              <span class="font-body text-body-lg text-light-on-surface dark:text-dark-on-surface">Dark theme</span>
+            </div>
+            <button type="button" role="switch" aria-checked="false" aria-label="Toggle dark theme" class="w-11 h-6 rounded-full bg-light-surface-container-highest dark:bg-dark-surface-container-highest p-0.5 flex items-center">
+              <span class="w-5 h-5 rounded-full bg-light-surface-container-lowest dark:bg-dark-on-surface shadow-sm"></span>
+            </button>
+          </div>
+
+          <a href="#notifications-prefs" class="min-h-[52px] px-lg py-sm flex items-center justify-between">
+            <div class="flex items-center gap-md">
+              <span class="material-symbols-rounded text-[20px] text-light-on-surface-variant dark:text-dark-on-surface-variant" aria-hidden="true">notifications_active</span>
+              <span class="font-body text-body-lg text-light-on-surface dark:text-dark-on-surface">Notification preferences</span>
+            </div>
+            <span class="material-symbols-rounded text-[20px] text-light-outline dark:text-dark-outline" aria-hidden="true">chevron_right</span>
+          </a>
+
+          <a href="#privacy" class="min-h-[52px] px-lg py-sm flex items-center justify-between">
+            <div class="flex items-center gap-md">
+              <span class="material-symbols-rounded text-[20px] text-light-on-surface-variant dark:text-dark-on-surface-variant" aria-hidden="true">shield</span>
+              <span class="font-body text-body-lg text-light-on-surface dark:text-dark-on-surface">Privacy &amp; SOS contacts</span>
+            </div>
+            <span class="material-symbols-rounded text-[20px] text-light-outline dark:text-dark-outline" aria-hidden="true">chevron_right</span>
+          </a>
+        </div>
+      </section>
+
+      <!-- Account Actions (Logout + Delete Account) -->
+      <section class="flex flex-col gap-sm pt-xs">
+        <button type="button" class="w-full min-h-[48px] px-lg rounded-md bg-light-surface-container-lowest dark:bg-dark-surface-container border border-light-outline-variant dark:border-dark-outline-variant font-label text-label-lg text-light-on-surface dark:text-dark-on-surface flex items-center justify-center gap-sm">
+          <span class="material-symbols-rounded text-[20px]" aria-hidden="true">logout</span>
+          <span>Log out</span>
+        </button>
+        <button type="button" class="w-full min-h-[48px] px-lg rounded-md font-label text-label-lg text-light-error dark:text-dark-error">
+          Delete account
+        </button>
+      </section>
+    </div>
+
+    <!-- 4-Tab Bottom Navigation Bar -->
+    <nav aria-label="Primary navigation" class="grid grid-cols-4 bg-light-surface-container-lowest dark:bg-dark-surface-container border-t border-light-outline-variant/60 dark:border-dark-outline-variant/60 px-xs py-xs">
+      <a href="#home" class="min-h-[48px] flex flex-col items-center justify-center gap-xs text-light-on-surface-variant dark:text-dark-on-surface-variant">
+        <span class="material-symbols-rounded text-[22px]" aria-hidden="true">home</span>
+        <span class="font-label text-label-md">Home</span>
+      </a>
+      <a href="#my-rides" class="min-h-[48px] flex flex-col items-center justify-center gap-xs text-light-on-surface-variant dark:text-dark-on-surface-variant">
+        <span class="material-symbols-rounded text-[22px]" aria-hidden="true">directions_car</span>
+        <span class="font-label text-label-md">My Rides</span>
+      </a>
+      <a href="#chats" class="min-h-[48px] flex flex-col items-center justify-center gap-xs text-light-on-surface-variant dark:text-dark-on-surface-variant">
+        <span class="material-symbols-rounded text-[22px]" aria-hidden="true">chat_bubble</span>
+        <span class="font-label text-label-md">Chats</span>
+      </a>
+      <a href="#profile" aria-current="page" class="min-h-[48px] flex flex-col items-center justify-center gap-xs text-light-primary dark:text-dark-primary">
+        <span class="material-symbols-rounded text-[22px]" style="font-variation-settings: &#39;FILL&#39; 1;" aria-hidden="true">person</span>
+        <span class="font-label text-label-md">Profile</span>
+      </a>
+    </nav>
+  </div>
+
+
+</body></html>

@@ -29,6 +29,39 @@ class SignInRequested extends AuthEvent {
   List<Object?> get props => [email, password, phone, deviceId, platform];
 }
 
+class SignUpRequested extends AuthEvent {
+  final String fullName;
+  final String email;
+  final String password;
+  final String confirmPassword;
+  final String phone;
+  final Future<Position> Function() getCurrentLocation;
+  final String deviceId;
+  final String platform;
+
+  const SignUpRequested({
+    required this.fullName,
+    required this.email,
+    required this.password,
+    required this.confirmPassword,
+    required this.phone,
+    required this.getCurrentLocation,
+    required this.deviceId,
+    required this.platform,
+  });
+
+  @override
+  List<Object?> get props => [
+    fullName,
+    email,
+    password,
+    confirmPassword,
+    phone,
+    deviceId,
+    platform,
+  ];
+}
+
 class LoggedOut extends AuthEvent {
   const LoggedOut();
 }

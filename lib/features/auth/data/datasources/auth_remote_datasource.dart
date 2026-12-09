@@ -4,6 +4,7 @@ import '../models/auth_response_models.dart';
 
 abstract class AuthRemoteDataSource {
   Future<AuthResponseModel> signIn(SignInRequestModel model);
+  Future<AuthResponseModel> signUp(SignUpRequestModel model);
   Future<void> updateLocation(double latitude, double longitude);
 
   Future<void> sendFcmToken({
@@ -28,6 +29,11 @@ class AuthRemoteDataSourceImpl implements AuthRemoteDataSource {
   @override
   Future<AuthResponseModel> signIn(SignInRequestModel model) async {
     final response = await dio.post('/auth/signin', data: model.toJson());
+    return AuthResponseModel.fromJson(response.data);
+  }
+
+  Future<AuthResponseModel> signUp(SignUpRequestModel model) async {
+    final response = await dio.post('/auth/signup', data: model.toJson());
     return AuthResponseModel.fromJson(response.data);
   }
 

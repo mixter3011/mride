@@ -31,6 +31,31 @@ class AuthRepositoryImpl implements AuthRepository {
   }
 
   @override
+  Future<User> signUp({
+    required String fullName,
+    required String email,
+    required String password,
+    required String confirmPassword,
+    required String phone,
+  }) async {
+    final model = SignUpRequestModel(
+      fullName: fullName,
+      email: email,
+      password: password,
+      confirmPassword: confirmPassword,
+      phone: phone,
+    );
+
+    final response = await remoteDataSource.signUp(model);
+
+    final dioClient = DioClient();
+    await dioClient.saveToken(response.token);
+    await dioClient.saveRefreshToken(response.refreshToken);
+
+    return response.user.toEntity();
+  }
+
+  @override
   Future<void> updateLocation(double latitude, double longitude) async {
     await remoteDataSource.updateLocation(latitude, longitude);
   }

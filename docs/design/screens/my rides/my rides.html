@@ -1,0 +1,261 @@
+<!DOCTYPE html><html lang="en"><head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>My Rides — MRIDE</title>
+  <script src="https://cdn.tailwindcss.com?plugins=forms,container-queries"></script>
+  <script id="tailwind-config">/** @type {import('tailwindcss').Config} */
+globalThis.tailwind = globalThis.tailwind || {};
+globalThis.tailwind.config = {
+  darkMode: 'class',
+  theme: {
+    extend: {
+      colors: {
+        'light-primary': '#004AC6',
+        'light-on-primary': '#FFFFFF',
+        'light-primary-container': '#2563EB',
+        'light-on-primary-container': '#EEEFFF',
+        'light-secondary': '#495C95',
+        'light-on-secondary': '#FFFFFF',
+        'light-secondary-container': '#DBE1FF',
+        'light-on-secondary-container': '#182D63',
+        'light-tertiary': '#943700',
+        'light-on-tertiary': '#FFFFFF',
+        'light-tertiary-container': '#FFDBCD',
+        'light-on-tertiary-container': '#360F00',
+        'light-success': '#0E7C4B',
+        'light-on-success': '#FFFFFF',
+        'light-success-container': '#D1FAE5',
+        'light-on-success-container': '#064E3B',
+        'light-warning': '#B45309',
+        'light-on-warning': '#FFFFFF',
+        'light-warning-container': '#FEF3C7',
+        'light-on-warning-container': '#78350F',
+        'light-error': '#BA1A1A',
+        'light-on-error': '#FFFFFF',
+        'light-error-container': '#FFDAD6',
+        'light-on-error-container': '#93000A',
+        'light-background': '#FAF8FF',
+        'light-on-background': '#191B23',
+        'light-surface': '#FAF8FF',
+        'light-surface-dim': '#D9D9E5',
+        'light-surface-bright': '#FFFFFF',
+        'light-surface-container-lowest': '#FFFFFF',
+        'light-surface-container-low': '#F3F3FE',
+        'light-surface-container': '#EDEDF9',
+        'light-surface-container-high': '#E7E7F3',
+        'light-surface-container-highest': '#E1E2ED',
+        'light-on-surface': '#191B23',
+        'light-surface-variant': '#DFE1F4',
+        'light-on-surface-variant': '#434655',
+        'light-outline': '#737686',
+        'light-outline-variant': '#C3C6D7',
+        'light-inverse-surface': '#2E3039',
+        'light-inverse-on-surface': '#F0F0FB',
+        'light-inverse-primary': '#B4C5FF',
+        'dark-primary': '#B4C5FF',
+        'dark-on-primary': '#002A78',
+        'dark-primary-container': '#2563EB',
+        'dark-on-primary-container': '#EEEFFF',
+        'dark-secondary': '#B4C5FF',
+        'dark-on-secondary': '#182D63',
+        'dark-secondary-container': '#33467E',
+        'dark-on-secondary-container': '#DBE1FF',
+        'dark-tertiary': '#FFB596',
+        'dark-on-tertiary': '#581E00',
+        'dark-tertiary-container': '#7D2D00',
+        'dark-on-tertiary-container': '#FFDBCD',
+        'dark-success': '#6EE7B7',
+        'dark-on-success': '#003822',
+        'dark-success-container': '#065F46',
+        'dark-on-success-container': '#D1FAE5',
+        'dark-warning': '#FCD34D',
+        'dark-on-warning': '#451A03',
+        'dark-warning-container': '#78350F',
+        'dark-on-warning-container': '#FEF3C7',
+        'dark-error': '#FFB4AB',
+        'dark-on-error': '#690005',
+        'dark-error-container': '#93000A',
+        'dark-on-error-container': '#FFDAD6',
+        'dark-background': '#11131B',
+        'dark-on-background': '#E1E2ED',
+        'dark-surface': '#11131B',
+        'dark-surface-dim': '#11131B',
+        'dark-surface-bright': '#373942',
+        'dark-surface-container-lowest': '#0C0E16',
+        'dark-surface-container-low': '#191B23',
+        'dark-surface-container': '#1D1F27',
+        'dark-surface-container-high': '#282A32',
+        'dark-surface-container-highest': '#32343D',
+        'dark-on-surface': '#E1E2ED',
+        'dark-surface-variant': '#434655',
+        'dark-on-surface-variant': '#C3C6D7',
+        'dark-outline': '#8D90A0',
+        'dark-outline-variant': '#434655',
+        'dark-inverse-surface': '#E1E2ED',
+        'dark-inverse-on-surface': '#2E3039',
+        'dark-inverse-primary': '#0053DB',
+      },
+      borderRadius: {
+        'sm': '8px',
+        'DEFAULT': '12px',
+        'md': '12px',
+        'lg': '16px',
+        'xl': '24px',
+        'full': '9999px',
+      },
+      spacing: {
+        'xs': '4px',
+        'sm': '8px',
+        'md': '12px',
+        'lg': '16px',
+        'xl': '24px',
+        '2xl': '32px',
+        '3xl': '48px',
+      },
+      fontFamily: {
+        'display': ['"Plus Jakarta Sans"', 'sans-serif'],
+        'headline': ['"Plus Jakarta Sans"', 'sans-serif'],
+        'title': ['"Plus Jakarta Sans"', 'sans-serif'],
+        'body': ['"Instrument Sans"', 'sans-serif'],
+        'label': ['"Instrument Sans"', 'sans-serif'],
+        'caption': ['"Instrument Sans"', 'sans-serif'],
+        'mono': ['"Source Code Pro"', 'monospace'],
+      },
+      fontSize: {
+        'display-lg': ['36px', { lineHeight: '44px', letterSpacing: '-0.5px', fontWeight: '700' }],
+        'display-lg-mobile': ['30px', { lineHeight: '36px', letterSpacing: '-0.4px', fontWeight: '700' }],
+        'headline-lg': ['28px', { lineHeight: '34px', letterSpacing: '-0.3px', fontWeight: '700' }],
+        'headline-md': ['22px', { lineHeight: '28px', letterSpacing: '-0.2px', fontWeight: '700' }],
+        'title-lg': ['18px', { lineHeight: '24px', letterSpacing: '-0.1px', fontWeight: '600' }],
+        'title-md': ['16px', { lineHeight: '22px', letterSpacing: '0px', fontWeight: '600' }],
+        'body-lg': ['16px', { lineHeight: '24px', letterSpacing: '0px', fontWeight: '400' }],
+        'body-md': ['14px', { lineHeight: '20px', letterSpacing: '0px', fontWeight: '400' }],
+        'label-lg': ['14px', { lineHeight: '20px', letterSpacing: '0.1px', fontWeight: '600' }],
+        'label-md': ['12px', { lineHeight: '16px', letterSpacing: '0.2px', fontWeight: '600' }],
+        'caption': ['11px', { lineHeight: '14px', letterSpacing: '0.2px', fontWeight: '500' }],
+        'mono-md': ['14px', { lineHeight: '20px', letterSpacing: '0.4px', fontWeight: '600' }],
+      },
+      transitionDuration: {
+        'state-change': '100ms',
+        'toggle-slide': '180ms',
+        'sheet-snap': '280ms',
+        'confirmation-reveal': '320ms',
+      },
+      transitionDelay: {
+        'state-change': '0ms',
+        'toggle-slide': '0ms',
+        'sheet-snap': '0ms',
+        'confirmation-reveal': '0ms',
+      },
+      transitionTimingFunction: {
+        'state-change': 'ease-out',
+        'toggle-slide': 'cubic-bezier(0.2, 0, 0, 1)',
+        'sheet-snap': 'cubic-bezier(0.2, 0, 0, 1)',
+        'confirmation-reveal': 'cubic-bezier(0.2, 0, 0, 1)',
+      },
+    },
+  },
+};
+if (typeof module !== 'undefined') module.exports = globalThis.tailwind.config;
+</script>
+  <link href="https://fonts.googleapis.com/css2?family=Instrument+Sans:wght@400;500;600;700&amp;family=Plus+Jakarta+Sans:wght@600;700&amp;family=Source+Code+Pro:wght@600&amp;display=swap" rel="stylesheet">
+  <link href="https://fonts.googleapis.com/css2?family=Material+Symbols+Rounded:wght,FILL@100..700,0..1&amp;display=block" rel="stylesheet">
+  <style>.material-symbols-outlined, .material-symbols-rounded, .material-symbols-sharp, .material-icons { display: inline-block; width: 1em; height: 1em; line-height: 1 !important; box-sizing: content-box; overflow: hidden; white-space: nowrap; direction: ltr; vertical-align: middle; }</style>
+</head>
+<body class="bg-light-surface text-light-on-surface dark:bg-dark-surface dark:text-dark-on-surface font-body antialiased">
+  <div class="min-h-[884px] max-w-[390px] mx-auto flex flex-col justify-between bg-light-surface dark:bg-dark-surface" data-stitch-vh="min-h-[884px]===min-h-screen">
+    <div class="flex flex-col gap-lg px-lg pt-lg pb-xl">
+      <!-- App Bar -->
+      <header class="flex items-center justify-between">
+        <h1 class="font-headline text-headline-lg text-light-on-surface dark:text-dark-on-surface">My Rides</h1>
+        <button type="button" aria-label="Notifications, 3 unread" class="relative inline-flex items-center justify-center w-[48px] h-[48px] rounded-full bg-light-surface-container-low dark:bg-dark-surface-container text-light-on-surface dark:text-dark-on-surface">
+          <span class="material-symbols-rounded text-[22px]" aria-hidden="true">notifications</span>
+          <span class="absolute top-xs right-xs min-w-[20px] h-[20px] px-xs rounded-full bg-light-error text-light-on-error font-label text-label-md flex items-center justify-center tabular-nums">3</span>
+        </button>
+      </header>
+
+      <!-- 3-Way Segmented Tab: Created | Joined | History -->
+      <div role="tablist" aria-label="Ride categories" class="grid grid-cols-3 p-xs rounded-full bg-light-surface-container-high dark:bg-dark-surface-container-high">
+        <button role="tab" aria-selected="true" class="min-h-[40px] rounded-full bg-light-surface-container-lowest text-light-primary dark:bg-dark-surface-container dark:text-dark-primary font-label text-label-lg shadow-sm">Created</button>
+        <button role="tab" aria-selected="false" class="min-h-[40px] rounded-full text-light-on-surface-variant dark:text-dark-on-surface-variant font-label text-label-lg">Joined</button>
+        <button role="tab" aria-selected="false" class="min-h-[40px] rounded-full text-light-on-surface-variant dark:text-dark-on-surface-variant font-label text-label-lg">History</button>
+      </div>
+
+      <!-- Active Rides List -->
+      <main class="flex flex-col gap-md">
+        <!-- Live Ride Card -->
+        <!-- COMPONENT: card-action -->
+        <article data-component-id="card-action" data-component-type="card" data-component-variant="action" class="p-lg rounded-md bg-light-surface-container-lowest dark:bg-dark-surface-container border border-light-outline-variant dark:border-dark-outline-variant flex flex-col gap-md">
+          <div class="flex items-center justify-between gap-sm">
+            <!-- COMPONENT: chip-status-live -->
+            <span data-component-id="chip-status-live" data-component-type="chip" data-component-variant="with-icon" class="inline-flex items-center gap-xs px-md py-xs rounded-full bg-light-warning-container text-light-on-warning-container dark:bg-dark-warning-container dark:text-dark-on-warning-container font-label text-label-md">
+              <span class="material-symbols-rounded text-[16px]" aria-hidden="true">directions_car</span>
+              <span data-design-text-token="label-md">Live now</span>
+            </span>
+            <span class="font-title text-title-md text-light-primary dark:text-dark-primary tabular-nums">₹45 / seat</span>
+          </div>
+
+          <div>
+            <h2 class="font-title text-title-lg text-light-on-surface dark:text-dark-on-surface">Sector 31 → MRIIRS Gate 1</h2>
+            <p class="font-body text-body-md text-light-on-surface-variant dark:text-dark-on-surface-variant mt-xs tabular-nums">Today, 08:20 AM • 2 of 3 seats booked</p>
+          </div>
+
+          <div class="flex items-center justify-between pt-sm border-t border-light-outline-variant/50 dark:border-dark-outline-variant/50">
+            <div class="flex items-center gap-xs">
+              <img src="https://lh3.googleusercontent.com/aida/ALJJyrDc5I7j7jWp4z6TSjLc6fu_TTQ9sVafC_XfY23YY53IuqhUJ9pmeVhiuxx6Ns4_j_XY6g0Xl0qW7yTGJKl1x5XlNZwme9aLcgKDhRUQ1lxtTVXYPOBcd5i0Mjl0Rd6Fo9FvXO1IOkTqSIBtmlqGjuDlhdFKBhy64k__w5Hr_bg9lj0CpB4ubozFKEv6zpye85AbI_LYsyVKas2HSsxesKctQehhW5x1F984Aa9BTSToQOU5GE0_PV_fxDci" alt="Dr. Ananya Sharma" class="w-xl h-xl rounded-full object-cover">
+              <img src="https://lh3.googleusercontent.com/aida/ALJJyrBxSNSbBfl3_84FouPI_3Dc8mTnBVPQAvWZGGM8UTygeLQqARfXRf-HlT8w-8K8aUh-C2EWQ96QZyz5GrTdm-pJtO2QfDJX6gVgPjb9C8AT-TzkdptfgOjOFt1xwdodmtBm_I3UH3MRk9vnVzZ9lxx62e84xvNUQsdH8w-12XG9iOs6EFBwhy_KjMuIc8SQVJGnAUtOPfy-MygKTRyES2gYTKduG8YyIGiN_QaVmJ2xJGMjozE3XOB0kBY" alt="Dr. Rajeshwar Verma" class="w-xl h-xl rounded-full object-cover -ml-xs border-2 border-light-surface-container-lowest dark:border-dark-surface-container">
+              <span class="font-caption text-caption text-light-on-surface-variant dark:text-dark-on-surface-variant ml-xs">2 co-travellers</span>
+            </div>
+            <button type="button" class="min-h-[40px] px-lg rounded-md bg-light-primary text-light-on-primary dark:bg-dark-primary dark:text-dark-on-primary font-label text-label-lg">
+              Open live trip
+            </button>
+          </div>
+        </article>
+
+        <!-- Upcoming Ride Card -->
+        <article class="p-lg rounded-md bg-light-surface-container-lowest dark:bg-dark-surface-container border border-light-outline-variant dark:border-dark-outline-variant flex flex-col gap-md">
+          <div class="flex items-center justify-between gap-sm">
+            <span class="inline-flex items-center gap-xs px-md py-xs rounded-full bg-light-secondary-container text-light-on-secondary-container dark:bg-dark-secondary-container dark:text-dark-on-secondary-container font-label text-label-md">
+              Upcoming
+            </span>
+            <span class="font-title text-title-md text-light-on-surface dark:text-dark-on-surface tabular-nums">₹45 / seat</span>
+          </div>
+
+          <div>
+            <h2 class="font-title text-title-lg text-light-on-surface dark:text-dark-on-surface">MRIIRS Gate 1 → Sector 31</h2>
+            <p class="font-body text-body-md text-light-on-surface-variant dark:text-dark-on-surface-variant mt-xs tabular-nums">Tomorrow, 05:15 PM • Mon–Fri recurring</p>
+          </div>
+
+          <div class="flex items-center justify-between pt-sm border-t border-light-outline-variant/50 dark:border-dark-outline-variant/50">
+            <span class="font-body text-body-md text-light-on-surface-variant dark:text-dark-on-surface-variant">3 seats open</span>
+            <button type="button" class="min-h-[40px] px-lg rounded-md bg-light-surface-container-low text-light-primary border border-light-outline-variant dark:bg-dark-surface-container-high dark:text-dark-primary dark:border-dark-outline-variant font-label text-label-lg">
+              Manage ride
+            </button>
+          </div>
+        </article>
+      </main>
+    </div>
+
+    <!-- 4-Tab Bottom Navigation Bar -->
+    <nav aria-label="Primary navigation" class="grid grid-cols-4 bg-light-surface-container-lowest dark:bg-dark-surface-container border-t border-light-outline-variant/60 dark:border-dark-outline-variant/60 px-xs py-xs">
+      <a href="#home" class="min-h-[48px] flex flex-col items-center justify-center gap-xs text-light-on-surface-variant dark:text-dark-on-surface-variant">
+        <span class="material-symbols-rounded text-[22px]" aria-hidden="true">home</span>
+        <span class="font-label text-label-md">Home</span>
+      </a>
+      <a href="#my-rides" aria-current="page" class="min-h-[48px] flex flex-col items-center justify-center gap-xs text-light-primary dark:text-dark-primary">
+        <span class="material-symbols-rounded text-[22px]" style="font-variation-settings: &#39;FILL&#39; 1;" aria-hidden="true">directions_car</span>
+        <span class="font-label text-label-md">My Rides</span>
+      </a>
+      <a href="#chats" class="min-h-[48px] flex flex-col items-center justify-center gap-xs text-light-on-surface-variant dark:text-dark-on-surface-variant">
+        <span class="material-symbols-rounded text-[22px]" aria-hidden="true">chat_bubble</span>
+        <span class="font-label text-label-md">Chats</span>
+      </a>
+      <a href="#profile" class="min-h-[48px] flex flex-col items-center justify-center gap-xs text-light-on-surface-variant dark:text-dark-on-surface-variant">
+        <span class="material-symbols-rounded text-[22px]" aria-hidden="true">person</span>
+        <span class="font-label text-label-md">Profile</span>
+      </a>
+    </nav>
+  </div>
+
+
+</body></html>

@@ -1,0 +1,416 @@
+import 'package:dio/dio.dart';
+import 'package:mride/core/network/dio_client.dart';
+import 'package:mride/injection.dart';
+
+import '../utils/ride_filter.dart';
+
+class RideService {
+  final DioClient _dioClient = getIt<DioClient>();
+
+  Future<bool> createRide({
+    required String carNumber,
+    required String carModel,
+    required int passengerCount,
+    required double price,
+    required String fromLocation,
+    required String toLocation,
+    required DateTime departureTime,
+  }) async {
+    try {
+      final response = await _dioClient.post(
+        '/ride/create',
+        data: {
+          'car_number': carNumber,
+          'car_model': carModel,
+          'passenger_count': passengerCount,
+          'price': price,
+          'from_location': fromLocation,
+          'to_location': toLocation,
+          'departure_time': departureTime.toUtc().toIso8601String(),
+        },
+      );
+      return response.statusCode == 200 || response.statusCode == 201;
+    } catch (e) {
+      throw Exception('Failed to create ride: $e');
+    }
+  }
+
+  Future<bool> joinRide(int rideId) async {
+    try {
+      final response = await _dioClient.post('/ride/$rideId/join');
+      return response.statusCode == 200 || response.statusCode == 201;
+    } catch (e) {
+      throw Exception('Failed to join ride: $e');
+    }
+  }
+
+  Future<List<RideData>> getMyRides() async {
+    try {
+      final response = await _dioClient.get('/rides/my');
+
+      if (response.statusCode == 200 || response.statusCode == 201) {
+        final List<dynamic> ridesJson = response.data['data'] ?? [];
+        final rides = ridesJson.map((json) => RideData.fromJson(json)).toList();
+
+        final now = DateTime.now();
+        return rides.where((rideData) {
+          final ride = rideData.ride;
+          final isActive = ride.status == 'active' || ride.status == 'started';
+          final isFuture = ride.departureTime.isAfter(
+            now.subtract(const Duration(hours: 2)),
+          );
+          return isActive && isFuture;
+        }).toList();
+      } else {
+        throw Exception('Failed to fetch my rides: ${response.statusCode}');
+      }
+    } catch (e) {
+      throw Exception('Failed to fetch my rides: $e');
+    }
+  }
+
+  Future<NearbyRidesResponse> getNearbyRides({
+    required double fromLat,
+    required double fromLng,
+    required double toLat,
+    required double toLng,
+    required double radius,
+    String? currentUserId,
+  }) async {
+    try {
+      final response = await _dioClient.dio.request(
+        '/rides/nearby',
+        options: Options(
+          method: 'GET',
+          headers: {'Content-Type': 'application/json'},
+        ),
+        data: {
+          'fromLat': fromLat,
+          'fromLng': fromLng,
+          'toLat': toLat,
+          'toLng': toLng,
+          'radius': radius,
+        },
+      );
+
+      if (response.statusCode == 200 || response.statusCode == 201) {
+        Map<String, dynamic> filteredResponse = response.data;
+
+        if (currentUserId != null) {
+          filteredResponse = RideFilterUtil.filterNearbyRides(
+            response.data,
+            currentUserId,
+          );
+        }
+
+        final nearbyResponse = NearbyRidesResponse.fromJson(filteredResponse);
+
+        final now = DateTime.now();
+        final today = DateTime(now.year, now.month, now.day);
+
+        final filteredRides = nearbyResponse.data.where((rideData) {
+          final ride = rideData.ride;
+
+          final isActiveStatus = ride.status == 'active';
+
+          final rideDate = DateTime(
+            ride.departureTime.year,
+            ride.departureTime.month,
+            ride.departureTime.day,
+          );
+          final isValidDate =
+              rideDate.isAtSameMomentAs(today) || rideDate.isAfter(today);
+
+          final isFutureOrRecent = ride.departureTime.isAfter(
+            now.subtract(const Duration(hours: 24)),
+          );
+
+          return isActiveStatus && isValidDate && isFutureOrRecent;
+        }).toList();
+
+        return NearbyRidesResponse(
+          message: nearbyResponse.message,
+          data: filteredRides,
+        );
+      } else {
+        throw Exception('Failed to fetch nearby rides: ${response.statusCode}');
+      }
+    } catch (e) {
+      throw Exception('Failed to fetch nearby rides: $e');
+    }
+  }
+
+  Future<List<RideData>> searchRidesByText({
+    required String from,
+    required String to,
+    String? currentUserId,
+  }) async {
+    try {
+      final response = await _dioClient.get(
+        '/rides/search',
+        queryParameters: {'from': from, 'to': to},
+      );
+
+      if (response.statusCode == 200 || response.statusCode == 201) {
+        Map<String, dynamic> filteredResponse = response.data;
+
+        if (currentUserId != null) {
+          filteredResponse = RideFilterUtil.filterNearbyRides(
+            response.data,
+            currentUserId,
+          );
+        }
+
+        final rides = (filteredResponse['data'] as List<dynamic>)
+            .map((json) => RideData.fromJson(json))
+            .toList();
+
+        final now = DateTime.now();
+        final today = DateTime(now.year, now.month, now.day);
+
+        return rides.where((rideData) {
+          final ride = rideData.ride;
+          final isActiveStatus = ride.status == 'active';
+
+          final rideDate = DateTime(
+            ride.departureTime.year,
+            ride.departureTime.month,
+            ride.departureTime.day,
+          );
+          final isValidDate =
+              rideDate.isAtSameMomentAs(today) || rideDate.isAfter(today);
+
+          final isFutureOrRecent = ride.departureTime.isAfter(
+            now.subtract(const Duration(hours: 24)),
+          );
+
+          return isActiveStatus && isValidDate && isFutureOrRecent;
+        }).toList();
+      } else {
+        throw Exception('Failed to search rides: ${response.statusCode}');
+      }
+    } catch (e) {
+      throw Exception('Failed to search rides: $e');
+    }
+  }
+
+  Future<List<RideData>> searchRides({
+    required double fromLat,
+    required double fromLng,
+    required double toLat,
+    required double toLng,
+    double radius = 5.0,
+    String? currentUserId,
+  }) async {
+    try {
+      final response = await _dioClient.get(
+        '/rides/search',
+        queryParameters: {
+          'from_lat': fromLat,
+          'from_lng': fromLng,
+          'to_lat': toLat,
+          'to_lng': toLng,
+          'radius': radius,
+        },
+      );
+
+      if (response.statusCode == 200 || response.statusCode == 201) {
+        final List<dynamic> ridesJson = response.data['data'] ?? [];
+
+        Map<String, dynamic> filteredResponse = response.data;
+        if (currentUserId != null) {
+          filteredResponse = RideFilterUtil.filterNearbyRides(
+            response.data,
+            currentUserId,
+          );
+        }
+
+        final rides = (filteredResponse['data'] as List<dynamic>)
+            .map((json) => RideData.fromJson(json))
+            .toList();
+
+        final now = DateTime.now();
+        final today = DateTime(now.year, now.month, now.day);
+
+        return rides.where((rideData) {
+          final ride = rideData.ride;
+          final isActiveStatus = ride.status == 'active';
+
+          final rideDate = DateTime(
+            ride.departureTime.year,
+            ride.departureTime.month,
+            ride.departureTime.day,
+          );
+          final isValidDate =
+              rideDate.isAtSameMomentAs(today) || rideDate.isAfter(today);
+
+          final isFutureOrRecent = ride.departureTime.isAfter(
+            now.subtract(const Duration(hours: 24)),
+          );
+
+          return isActiveStatus && isValidDate && isFutureOrRecent;
+        }).toList();
+      } else {
+        throw Exception('Failed to search rides: ${response.statusCode}');
+      }
+    } catch (e) {
+      throw Exception('Failed to search rides: $e');
+    }
+  }
+
+  Future<bool> leaveRide(int rideId) async {
+    try {
+      final response = await _dioClient.delete('/ride/$rideId/leave');
+      return response.statusCode == 200 || response.statusCode == 204;
+    } catch (e) {
+      throw Exception('Failed to leave ride: $e');
+    }
+  }
+}
+
+class NearbyRidesResponse {
+  final String message;
+  final List<RideData> data;
+
+  NearbyRidesResponse({required this.message, required this.data});
+
+  factory NearbyRidesResponse.fromJson(Map<String, dynamic> json) {
+    return NearbyRidesResponse(
+      message: json['message'] ?? '',
+      data:
+          (json['data'] as List<dynamic>?)
+              ?.map((item) => RideData.fromJson(item))
+              .toList() ??
+          [],
+    );
+  }
+}
+
+class RideData {
+  final Ride ride;
+  final Driver driver;
+  final int availableSeats;
+  final bool hasPassengers;
+
+  RideData({
+    required this.ride,
+    required this.driver,
+    required this.availableSeats,
+    this.hasPassengers = false,
+  });
+
+  factory RideData.fromJson(Map<String, dynamic> json) {
+    return RideData(
+      ride: Ride.fromJson(json['ride']),
+      driver: Driver.fromJson(json['driver']),
+      availableSeats: json['available_seats'],
+      hasPassengers: json['has_passengers'] ?? false,
+    );
+  }
+
+  @override
+  bool operator ==(Object other) {
+    if (identical(this, other)) return true;
+    return other is RideData && other.ride.id == ride.id;
+  }
+
+  @override
+  int get hashCode => ride.id.hashCode;
+}
+
+class Ride {
+  final int id;
+  final int userId;
+  final String carNumber;
+  final String carModel;
+  final int passengerCount;
+  final double price;
+  final String fromLocation;
+  final String toLocation;
+  final double fromLatitude;
+  final double fromLongitude;
+  final double toLatitude;
+  final double toLongitude;
+  final DateTime departureTime;
+  final String status;
+  final DateTime createdAt;
+  final DateTime updatedAt;
+
+  Ride({
+    required this.id,
+    required this.userId,
+    required this.carNumber,
+    required this.carModel,
+    required this.passengerCount,
+    required this.price,
+    required this.fromLocation,
+    required this.toLocation,
+    required this.fromLatitude,
+    required this.fromLongitude,
+    required this.toLatitude,
+    required this.toLongitude,
+    required this.departureTime,
+    required this.status,
+    required this.createdAt,
+    required this.updatedAt,
+  });
+
+  factory Ride.fromJson(Map<String, dynamic> json) {
+    return Ride(
+      id: json['id'],
+      userId: json['user_id'],
+      carNumber: json['car_number'],
+      carModel: json['car_model'],
+      passengerCount: json['passenger_count'],
+      price: (json['price'] as num).toDouble(),
+      fromLocation: json['from_location'],
+      toLocation: json['to_location'],
+      fromLatitude: (json['from_latitude'] as num).toDouble(),
+      fromLongitude: (json['from_longitude'] as num).toDouble(),
+      toLatitude: (json['to_latitude'] as num).toDouble(),
+      toLongitude: (json['to_longitude'] as num).toDouble(),
+      departureTime: DateTime.parse(json['departure_time']).toLocal(),
+      status: json['status'],
+      createdAt: DateTime.parse(json['created_at']).toLocal(),
+      updatedAt: DateTime.parse(json['updated_at']).toLocal(),
+    );
+  }
+}
+
+class Driver {
+  final int id;
+  final String fullName;
+  final String email;
+  final String phone;
+  final bool phoneVerified;
+  final double latitude;
+  final double longitude;
+  final DateTime createdAt;
+  final DateTime updatedAt;
+
+  Driver({
+    required this.id,
+    required this.fullName,
+    required this.email,
+    required this.phone,
+    required this.phoneVerified,
+    required this.latitude,
+    required this.longitude,
+    required this.createdAt,
+    required this.updatedAt,
+  });
+
+  factory Driver.fromJson(Map<String, dynamic> json) {
+    return Driver(
+      id: json['id'],
+      fullName: json['full_name'],
+      email: json['email'],
+      phone: json['phone'],
+      phoneVerified: json['phone_verified'],
+      latitude: (json['latitude'] as num).toDouble(),
+      longitude: (json['longitude'] as num).toDouble(),
+      createdAt: DateTime.parse(json['created_at']),
+      updatedAt: DateTime.parse(json['updated_at']),
+    );
+  }
+}

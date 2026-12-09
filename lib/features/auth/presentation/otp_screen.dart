@@ -3,6 +3,7 @@ import 'package:flutter/material.dart';
 import 'package:go_router/go_router.dart';
 import 'package:lottie/lottie.dart';
 import 'package:mride/core/network/dio_client.dart';
+import 'package:mride/core/services/websocket.dart';
 import 'package:mride/features/auth/presentation/components/animated_snackbar.dart';
 import 'package:mride/features/auth/presentation/components/otp_input.dart';
 import 'package:shadcn_ui/shadcn_ui.dart';
@@ -23,6 +24,7 @@ class _OtpScreenState extends State<OtpScreen> {
   String _otpValue = '';
   bool _isVerifying = false;
   bool _otpSent = false;
+  final WebSocketService _webSocketService = WebSocketService();
 
   Future<void> _verifyOtp() async {
     if (_otpValue.length != 6) return;
@@ -42,6 +44,10 @@ class _OtpScreenState extends State<OtpScreen> {
         data: {'latitude': position.latitude, 'longitude': position.longitude},
         options: Options(headers: {'Authorization': 'Bearer ${widget.token}'}),
       );
+
+      _webSocketService.enableReconnection();
+      await Future.delayed(const Duration(milliseconds: 300));
+      await _webSocketService.connect();
 
       if (mounted) {
         AnimatedSnackBar.show(
@@ -97,6 +103,12 @@ class _OtpScreenState extends State<OtpScreen> {
         _sendOtp();
       }
     });
+  }
+
+  @override
+  void dispose() {
+    _webSocketService.dispose();
+    super.dispose();
   }
 
   Future<void> _sendOtp() async {

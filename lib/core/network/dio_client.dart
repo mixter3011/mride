@@ -32,7 +32,7 @@ class DioClient {
 
   static const String _tokenKey = 'jwt_token';
   static const String _refreshTokenKey = 'refresh_token';
-  static const String baseUrl = 'https://mride.senachi.me';
+  static const String baseUrl = 'https://mride.saby.to';
 
   Completer<bool>? _refreshCompleter;
   bool _isRefreshing = false;
@@ -119,7 +119,7 @@ class DioClient {
     ErrorInterceptorHandler handler,
   ) async {
     if (error.response?.statusCode == 401) {
-      final refreshed = await _handleTokenRefresh();
+      final refreshed = await handleTokenRefresh();
       if (refreshed) {
         final options = error.requestOptions;
         final token = await getToken();
@@ -148,7 +148,7 @@ class DioClient {
     handler.next(error);
   }
 
-  Future<bool> _handleTokenRefresh() async {
+  Future<bool> handleTokenRefresh() async {
     if (_isRefreshing) {
       return await _refreshCompleter!.future;
     }
@@ -177,11 +177,27 @@ class DioClient {
       );
 
       if (response.statusCode == 200) {
-        final data = response.data;
-        await saveToken(data['token']);
-        await saveRefreshToken(data['refresh_token']);
-        _completeRefresh(true);
-        return true;
+        final responseData = response.data;
+
+        if (responseData is Map<String, dynamic> &&
+            responseData['data'] != null) {
+          final data = responseData['data'] as Map<String, dynamic>;
+          final newToken = data['token'] as String?;
+          final newRefreshToken = data['refresh_token'] as String?;
+
+          if (newToken != null) {
+            await saveToken(newToken);
+
+            if (newRefreshToken != null) {
+              await saveRefreshToken(newRefreshToken);
+            }
+
+            _completeRefresh(true);
+            return true;
+          }
+        }
+
+        debugPrint('Invalid refresh response format: $responseData');
       }
     } catch (e) {
       debugPrint('Token refresh failed: $e');
