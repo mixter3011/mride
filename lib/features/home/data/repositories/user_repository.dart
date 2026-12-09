@@ -42,8 +42,7 @@ class UserRepositoryImpl implements UserRepository {
 
   @override
   Future<void> logout() async {
-    await _dioClient.clearToken();
-    await _dioClient.clearRefreshToken();
+    await _dioClient.clearTokens();
     await _localDataSource.clearCache();
   }
 }

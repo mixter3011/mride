@@ -1,4 +1,5 @@
 import 'dart:async';
+import 'dart:convert';
 import 'dart:io';
 import 'package:dio/dio.dart';
 import 'package:flutter/foundation.dart';
@@ -34,8 +35,24 @@ class DioClient {
   static const String _refreshTokenKey = 'refresh_token';
   static const String baseUrl = 'https://mride.saby.to';
 
-  Completer<bool>? _refreshCompleter;
-  bool _isRefreshing = false;
+  static const _sessionKey = 'auth_session';
+  static const _rotationPaths = {
+    '/auth/signup',
+    '/auth/signin',
+    '/auth/refresh',
+  };
+  static const _publicPaths = {
+    ..._rotationPaths,
+    '/auth/recovery/request',
+    '/auth/recovery/confirm',
+  };
+  static const _versionKey = 'auth.sessionVersion';
+  static const _retriedKey = 'auth.replayed';
+
+  Future<bool>? _refresh;
+  int? _refreshVersion;
+  int _sessionVersion = 0;
+  Future<void> _sessionWrites = Future.value();
 
   final StreamController<bool> _authStateController =
       StreamController<bool>.broadcast();
@@ -43,184 +60,173 @@ class DioClient {
 
   DioClient._internal();
 
-  Future<void> init() async {
+  @visibleForTesting
+  DioClient.test();
+
+  Future<void> init({Dio? transport}) async {
     _prefs = await SharedPreferences.getInstance();
 
-    _dio = Dio(
-      BaseOptions(
-        baseUrl: baseUrl,
-        connectTimeout: const Duration(seconds: 30),
-        receiveTimeout: const Duration(seconds: 30),
-        sendTimeout: const Duration(seconds: 30),
-        contentType: 'application/json',
-        responseType: ResponseType.json,
-        headers: {
-          'Accept': 'application/json',
-          'Content-Type': 'application/json',
-        },
-        validateStatus: (status) {
-          return status != null && status >= 200 && status < 300;
-        },
-      ),
-    );
-
-    _initializeInterceptors();
-  }
-
-  void _initializeInterceptors() {
-    _dio.interceptors.clear();
+    _dio =
+        transport ??
+        Dio(
+          BaseOptions(
+            baseUrl: baseUrl,
+            connectTimeout: const Duration(seconds: 30),
+            receiveTimeout: const Duration(seconds: 30),
+            sendTimeout: const Duration(seconds: 30),
+            contentType: Headers.jsonContentType,
+            responseType: ResponseType.json,
+            headers: {'Accept': Headers.jsonContentType},
+          ),
+        );
 
     _dio.interceptors.add(
       InterceptorsWrapper(
         onRequest: (options, handler) async {
-          final token = await getToken();
-          if (token != null && token.isNotEmpty) {
-            options.headers['Authorization'] = 'Bearer $token';
+          final path = options.uri.path;
+          final sameOrigin = options.uri.origin == Uri.parse(baseUrl).origin;
+          if (sameOrigin && _rotationPaths.contains(path)) {
+            options.headers['X-Refresh-Rotation'] = '1';
+          }
+
+          options.headers.removeWhere(
+            (key, _) => key.toLowerCase() == 'authorization',
+          );
+          if (sameOrigin && !_publicPaths.contains(path)) {
+            await _sessionWrites;
+            final version = options.extra.putIfAbsent(
+              _versionKey,
+              () => _sessionVersion,
+            );
+            if (version != _sessionVersion) {
+              return handler.reject(
+                DioException(
+                  requestOptions: options,
+                  type: DioExceptionType.cancel,
+                ),
+              );
+            }
+            final token = getTokenSync();
+            if (token != null) {
+              options.headers['Authorization'] = 'Bearer $token';
+            }
           }
           handler.next(options);
         },
-        onError: (error, handler) async {
-          await _handleError(error, handler);
-        },
+        onError: _handleError,
       ),
     );
+  }
 
-    _dio.interceptors.add(
-      InterceptorsWrapper(
-        onError: (error, handler) async {
-          if (_shouldRetry(error)) {
-            try {
-              final response = await _dio.fetch(error.requestOptions);
-              return handler.resolve(response);
-            } catch (e) {}
-          }
-          handler.next(error);
-        },
-      ),
-    );
-
-    if (kDebugMode) {
-      _dio.interceptors.add(
-        LogInterceptor(
-          request: true,
-          requestHeader: true,
-          requestBody: true,
-          responseHeader: false,
-          responseBody: true,
-          error: true,
-          logPrint: (log) => debugPrint('🌐 $log'),
-        ),
-      );
-    }
+  static String? _authErrorCode(Response<dynamic>? response) {
+    final data = response?.data;
+    final nested = data is Map ? data['error'] : null;
+    final code = nested is Map
+        ? nested['code']
+        : (data is Map ? data['code'] : null);
+    return code is String ? code : response?.headers.value('x-auth-error-code');
   }
 
   Future<void> _handleError(
     DioException error,
     ErrorInterceptorHandler handler,
   ) async {
-    if (error.response?.statusCode == 401) {
-      final refreshed = await handleTokenRefresh();
-      if (refreshed) {
-        final options = error.requestOptions;
-        final token = await getToken();
-        if (token != null) {
-          options.headers['Authorization'] = 'Bearer $token';
-          try {
-            final response = await _dio.fetch(options);
-            return handler.resolve(response);
-          } catch (e) {
-            debugPrint('Retry failed: $e');
-          }
-        }
-      }
-
-      await clearTokens();
-      _authStateController.add(false);
-      return handler.next(
-        DioException(
-          requestOptions: error.requestOptions,
-          error: AuthenticationException('Authentication failed'),
-          type: DioExceptionType.unknown,
-        ),
-      );
+    final request = error.requestOptions;
+    final version = request.extra[_versionKey];
+    final sentToken = request.headers['Authorization'];
+    if (error.response?.statusCode != 401 ||
+        version is! int ||
+        version != _sessionVersion ||
+        sentToken == null) {
+      return handler.next(error);
     }
-
-    handler.next(error);
-  }
-
-  Future<bool> handleTokenRefresh() async {
-    if (_isRefreshing) {
-      return await _refreshCompleter!.future;
-    }
-
-    _isRefreshing = true;
-    _refreshCompleter = Completer<bool>();
 
     try {
-      final refreshToken = await getRefreshToken();
-      if (refreshToken == null || refreshToken.isEmpty) {
-        _completeRefresh(false);
-        return false;
+      final code = _authErrorCode(error.response);
+      final currentToken = getTokenSync();
+      final isCurrent = sentToken == 'Bearer $currentToken';
+      if (code == 'token_invalid' ||
+          (code == 'token_expired' && request.extra[_retriedKey] == true)) {
+        if (isCurrent) await _clearSession(expectedVersion: version);
+        return handler.next(error);
       }
+      if (code != 'token_expired') return handler.next(error);
 
-      final refreshDio = Dio(
-        BaseOptions(
-          baseUrl: baseUrl,
-          connectTimeout: const Duration(seconds: 10),
-          receiveTimeout: const Duration(seconds: 10),
+      // A late 401 can arrive after a concurrent request has already rotated.
+      if (isCurrent && !await handleTokenRefresh()) return handler.next(error);
+      if (version != _sessionVersion || getTokenSync() == null) {
+        return handler.next(error);
+      }
+      final data = request.data;
+      if (data is Stream) return handler.next(error);
+      final replay = request.copyWith(
+        data: data is FormData ? data.clone() : data,
+        extra: {...request.extra, _retriedKey: true},
+      );
+      return handler.resolve(await _dio.fetch(replay));
+    } on DioException catch (failure) {
+      return handler.next(failure);
+    } catch (failure, stackTrace) {
+      return handler.next(
+        DioException(
+          requestOptions: request,
+          error: failure,
+          stackTrace: stackTrace,
         ),
       );
+    }
+  }
 
-      final response = await refreshDio.post(
-        '/auth/refresh',
-        data: {'refresh_token': refreshToken},
-      );
+  Future<bool> handleTokenRefresh() {
+    final version = _sessionVersion;
+    if (_refreshVersion == version && _refresh != null) return _refresh!;
+    final refresh = _rotateTokens(version);
+    _refreshVersion = version;
+    _refresh = refresh;
+    void finish() {
+      if (identical(_refresh, refresh)) {
+        _refresh = null;
+        _refreshVersion = null;
+      }
+    }
 
-      if (response.statusCode == 200) {
-        final responseData = response.data;
+    unawaited(
+      refresh.then<void>((_) => finish(), onError: (Object _) => finish()),
+    );
+    return refresh;
+  }
 
-        if (responseData is Map<String, dynamic> &&
-            responseData['data'] != null) {
-          final data = responseData['data'] as Map<String, dynamic>;
-          final newToken = data['token'] as String?;
-          final newRefreshToken = data['refresh_token'] as String?;
-
-          if (newToken != null) {
-            await saveToken(newToken);
-
-            if (newRefreshToken != null) {
-              await saveRefreshToken(newRefreshToken);
-            }
-
-            _completeRefresh(true);
-            return true;
+  Future<bool> _rotateTokens(int version) async {
+    try {
+      await _sessionWrites;
+      final token = await getRefreshToken();
+      if (token != null && version == _sessionVersion) {
+        final response = await _dio.post<Map<String, dynamic>>(
+          '/auth/refresh',
+          data: {'refresh_token': token},
+        );
+        final data = response.data?['data'];
+        if (data is Map) {
+          final access = data['token'];
+          final refresh = data['refresh_token'];
+          if (access is String &&
+              access.isNotEmpty &&
+              refresh is String &&
+              refresh.isNotEmpty) {
+            return await _persistSession(
+              access,
+              refresh,
+              expectedVersion: version,
+            );
           }
         }
-
-        debugPrint('Invalid refresh response format: $responseData');
       }
-    } catch (e) {
-      debugPrint('Token refresh failed: $e');
+    } catch (_) {
+      // A rejected, malformed, or unavailable refresh ends this session.
     }
 
-    _completeRefresh(false);
+    await _clearSession(expectedVersion: version);
     return false;
-  }
-
-  void _completeRefresh(bool success) {
-    _isRefreshing = false;
-    if (_refreshCompleter != null && !_refreshCompleter!.isCompleted) {
-      _refreshCompleter!.complete(success);
-    }
-    _refreshCompleter = null;
-  }
-
-  bool _shouldRetry(DioException error) {
-    return error.type == DioExceptionType.connectionTimeout ||
-        error.type == DioExceptionType.sendTimeout ||
-        error.type == DioExceptionType.receiveTimeout ||
-        (error.type == DioExceptionType.unknown &&
-            error.error is SocketException);
   }
 
   Future<Response<T>> get<T>(
@@ -344,9 +350,13 @@ class DioClient {
           return NetworkException('Connection timeout');
         case DioExceptionType.badResponse:
           final statusCode = error.response?.statusCode;
-          final message = error.response?.data?['message'] ?? 'Request failed';
+          final data = error.response?.data;
+          final detail = data is Map ? data['error'] : null;
+          final message = detail is Map
+              ? detail['message']
+              : (data is Map ? data['message'] ?? detail : null);
           return ApiException(
-            message,
+            message is String ? message : 'Request failed',
             statusCode: statusCode,
             data: error.response?.data,
           );
@@ -366,52 +376,78 @@ class DioClient {
     return ApiException('Unexpected error: $error');
   }
 
-  Future<void> saveToken(String token) async {
-    await _prefs.setString(_tokenKey, token);
-    _authStateController.add(true);
+  Future<void> saveTokens(String accessToken, String refreshToken) async {
+    if (accessToken.isEmpty || refreshToken.isEmpty) {
+      throw ApiException('Could not save session credentials');
+    }
+    final version = ++_sessionVersion;
+    if (await _persistSession(
+          accessToken,
+          refreshToken,
+          expectedVersion: version,
+        ) &&
+        version == _sessionVersion) {
+      _authStateController.add(true);
+    }
   }
 
-  Future<String?> getToken() async {
-    return _prefs.getString(_tokenKey);
+  Future<bool> _persistSession(
+    String access,
+    String refresh, {
+    required int expectedVersion,
+  }) => _serializeWrite(() async {
+    if (_sessionVersion != expectedVersion) return false;
+    final saved = await _prefs.setString(
+      _sessionKey,
+      jsonEncode({'access': access, 'refresh': refresh}),
+    );
+    if (!saved) throw ApiException('Could not save session credentials');
+    return _sessionVersion == expectedVersion;
+  });
+
+  Future<T> _serializeWrite<T>(Future<T> Function() write) {
+    final next = _sessionWrites.then((_) => write());
+    _sessionWrites = next.then<void>((_) {}, onError: (Object _) {});
+    return next;
   }
 
-  String? getTokenSync() {
-    return _prefs.getString(_tokenKey);
+  String? _readToken(String name, String legacyKey) {
+    final saved = _prefs.getString(_sessionKey);
+    if (saved == null) return _prefs.getString(legacyKey);
+    try {
+      final data = jsonDecode(saved);
+      return data is Map && data[name] is String ? data[name] as String : null;
+    } on FormatException {
+      return null;
+    }
   }
 
-  Future<void> saveRefreshToken(String refreshToken) async {
-    await _prefs.setString(_refreshTokenKey, refreshToken);
+  Future<String?> getToken() async => getTokenSync();
+
+  String? getTokenSync() => _readToken('access', _tokenKey);
+
+  Future<String?> getRefreshToken() async =>
+      _readToken('refresh', _refreshTokenKey);
+
+  Future<void> clearTokens() => _clearSession();
+
+  Future<void> _clearSession({int? expectedVersion}) async {
+    if (expectedVersion != null && _sessionVersion != expectedVersion) return;
+    final version = ++_sessionVersion;
+    try {
+      await _serializeWrite(() async {
+        await _prefs.remove(_tokenKey);
+        await _prefs.remove(_refreshTokenKey);
+        await _prefs.remove(_sessionKey);
+      });
+    } finally {
+      if (version == _sessionVersion) _authStateController.add(false);
+    }
   }
 
-  Future<String?> getRefreshToken() async {
-    return _prefs.getString(_refreshTokenKey);
-  }
+  Future<bool> isAuthenticated() async => isAuthenticatedSync();
 
-  Future<void> clearToken() async {
-    await _prefs.remove(_tokenKey);
-  }
-
-  Future<void> clearRefreshToken() async {
-    await _prefs.remove(_refreshTokenKey);
-  }
-
-  Future<void> clearTokens() async {
-    await Future.wait([
-      _prefs.remove(_tokenKey),
-      _prefs.remove(_refreshTokenKey),
-    ]);
-    _authStateController.add(false);
-  }
-
-  Future<bool> isAuthenticated() async {
-    final token = await getToken();
-    return token != null && token.isNotEmpty;
-  }
-
-  bool isAuthenticatedSync() {
-    final token = getTokenSync();
-    return token != null && token.isNotEmpty;
-  }
+  bool isAuthenticatedSync() => getTokenSync()?.isNotEmpty ?? false;
 
   Future<bool> checkHealth() async {
     try {
@@ -423,10 +459,7 @@ class DioClient {
     }
   }
 
-  Future<void> forceLogout() async {
-    await clearTokens();
-    _authStateController.add(false);
-  }
+  Future<void> forceLogout() => clearTokens();
 
   void dispose() {
     _authStateController.close();

@@ -24,8 +24,7 @@ class AuthRepositoryImpl implements AuthRepository {
     final response = await remoteDataSource.signIn(model);
 
     final dioClient = DioClient();
-    await dioClient.saveToken(response.token);
-    await dioClient.saveRefreshToken(response.refreshToken);
+    await dioClient.saveTokens(response.token, response.refreshToken);
 
     return response.user.toEntity();
   }
@@ -49,8 +48,7 @@ class AuthRepositoryImpl implements AuthRepository {
     final response = await remoteDataSource.signUp(model);
 
     final dioClient = DioClient();
-    await dioClient.saveToken(response.token);
-    await dioClient.saveRefreshToken(response.refreshToken);
+    await dioClient.saveTokens(response.token, response.refreshToken);
 
     return response.user.toEntity();
   }

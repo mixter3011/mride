@@ -60,8 +60,9 @@ class _SignUpScreenState extends State<SignUpScreen> {
         },
       );
 
-      final token = response.data['data']['token'];
-      await DioClient().saveToken(token);
+      final data = response.data['data'];
+      final token = data['token'] as String;
+      await DioClient().saveTokens(token, data['refresh_token'] as String);
 
       if (!mounted) return;
 

@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:firebase_core/firebase_core.dart';
 import 'package:flutter/foundation.dart'
     show defaultTargetPlatform, TargetPlatform;
@@ -64,18 +66,26 @@ class MyApp extends StatefulWidget {
 class _MyAppState extends State<MyApp> with WidgetsBindingObserver {
   final ThemeMode _themeMode = ThemeMode.light;
   late final WebSocketService _webSocketService;
+  late final StreamSubscription<bool> _sessionSubscription;
 
   @override
   void initState() {
     super.initState();
     WidgetsBinding.instance.addObserver(this);
     _webSocketService = WebSocketService();
+    _sessionSubscription = DioClient().authStateStream.listen((authenticated) {
+      if (!mounted || authenticated) return;
+      _webSocketService.disableReconnection();
+      _webSocketService.disconnect();
+      AppRouter.router.goNamed('signIn');
+    });
     _initializeWebSocket();
   }
 
   @override
   void dispose() {
     WidgetsBinding.instance.removeObserver(this);
+    unawaited(_sessionSubscription.cancel());
     _webSocketService.dispose();
     super.dispose();
   }
