@@ -1,6 +1,6 @@
 # Stitch tokens → Flutter theme
 
-All 18 exports contain identical `tailwind-config` blocks. [Landing HTML](screens/landing/landing.html) is the reference. The export has no `DESIGN.md`. F01 installs the mappings below in `lib/shared/themes/shad_theme.dart` for both `lightShadTheme` and `darkShadTheme`. Component classes in the export determine which roles are used on each screen.
+All 18 exports contain identical `tailwind-config` blocks. [Landing HTML](screens/landing/landing.html) is the reference. The export has no `DESIGN.md`. The F01 implementation will apply the mappings below in `lib/shared/themes/shad_theme.dart` for both `lightShadTheme` and `darkShadTheme`. Component classes in the export determine which roles are used on each screen.
 
 ## Colour roles
 
@@ -10,7 +10,7 @@ Use a `ShadColorScheme` for native roles and a Flutter `ThemeExtension` in `Shad
 |---|---|---|---|
 | `primary` | `#004AC6` | `#B4C5FF` | colorScheme.primary and filled button background |
 | `on-primary` | `#FFFFFF` | `#002A78` | colorScheme.primaryForeground and filled button text |
-| `primary-container` | `#2563EB` | `#2563EB` | Theme extension, selected/accent fills and blue map-route role |
+| `primary-container` | `#2563EB` | `#2563EB` | Theme extension, selected and accent fills |
 | `on-primary-container` | `#EEEFFF` | `#EEEFFF` | Theme extension, text on primary-container |
 | `secondary` | `#495C95` | `#B4C5FF` | colorScheme.secondary |
 | `on-secondary` | `#FFFFFF` | `#182D63` | colorScheme.secondaryForeground |
@@ -51,7 +51,7 @@ Use a `ShadColorScheme` for native roles and a Flutter `ThemeExtension` in `Shad
 | `inverse-on-surface` | `#F0F0FB` | `#2E3039` | Theme extension, content on inverse surfaces |
 | `inverse-primary` | `#B4C5FF` | `#0053DB` | Theme extension, accent on inverse surfaces |
 
-**Mapping assumptions.** Shad defaults for card, popover, muted, accent and outline are proposed defaults. Exported surface pairings control component overrides such as the neutral outlined secondary CTA. Use `primary` for Shad `ring` and derive Shad `selection` from `primary-container` with a tested opacity, since the export defines neither role. Verify WCAG AA for actual foreground/background pairings, including focus and opacity variants. No shared shadow/elevation values are defined in the config. Translate screen-level Tailwind shadows and custom values into component styles when needed, with light/dark appearance and contrast verified in F01.
+**Mapping assumptions.** Shad defaults for card, popover, muted, accent and outline are proposed defaults. Exported surface pairings control component overrides such as the neutral outlined secondary CTA. Use `primary` for Shad `ring` and derive Shad `selection` from `primary-container` with a tested opacity, since the export defines neither role. The exported primary button pairs have contrast ratios of 7.51:1 in light and 7.72:1 in dark. The primary-container pair is 4.54:1 in both themes at full opacity. Verify actual rendered combinations, especially overlays and opacity variants. Map route colour and map styling require a separate contrast check against the map, since the exported map image has no route-colour token. No shared shadow/elevation values are defined in the config. Translate screen-level Tailwind shadows and custom values into component styles when needed, with light/dark appearance and contrast verified in F01.
 
 ## Spacing and shape
 

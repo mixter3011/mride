@@ -7,7 +7,11 @@ MRIDE is a faculty-only carpool app for MRIIRS (Faridabad, India). This repo is 
 Goal: bring the UI/UX to a polished, Uber-like standard (map-first, clear ride lifecycle, trust cues) on top of the existing features.
 
 ## Stack
-Flutter · flutter_bloc (Blocs/Cubits) · get_it DI in `lib/injection.dart` · GoRouter via `AppRouter` in `lib/shared/router/app_router.dart` and feature route lists · shadcn_ui (`ShadApp.router`, themes in `lib/shared/themes/shad_theme.dart`) with Material widgets · Dio via `lib/core/network/dio_client.dart` · SharedPreferences for current session storage and local caches · `WebSocketService` via web_socket_channel · feature folders under `lib/features/` with data/domain/presentation layers where present and shared API services in `lib/core/services/` · google_maps_flutter, geolocator and http for Google Maps web services · flutter_dotenv for configuration · Firebase Core initialization and firebase_messaging dependency for push.
+- Flutter and Material widgets with shadcn_ui. `lib/main.dart` starts `ShadApp.router` with the two variants in `lib/shared/themes/shad_theme.dart` and currently selects light mode.
+- flutter_bloc for Blocs and Cubits, get_it DI in `lib/injection.dart`, and GoRouter via `lib/shared/router/app_router.dart` and feature route lists.
+- Dio via `lib/core/network/dio_client.dart`, SharedPreferences for current session storage and local caches, and web_socket_channel via `lib/core/services/websocket.dart`.
+- Feature modules in `lib/features/` use data/domain/presentation layers where present. Shared API services live in `lib/core/services/`.
+- google_maps_flutter renders maps, geolocator reads device location, and http calls Google Maps web services. flutter_dotenv loads configuration. Firebase Core is initialized and firebase_messaging is declared for push.
 Follow the existing structure and patterns. Do not introduce a new state-management or routing library.
 
 ## Backend contract (source of truth)
