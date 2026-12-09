@@ -37,16 +37,13 @@ class AuthBloc extends Bloc<AuthEvent, AuthState> {
         password: event.password,
       );
 
-      final position = await event.getCurrentLocation();
-
-      await repository.updateLocation(position.latitude, position.longitude);
-
-      await repository.fetchNearbyRides(
-        fromLat: position.latitude,
-        fromLng: position.longitude,
-        toLat: position.latitude,
-        toLng: position.longitude,
-      );
+      final response = await DioClient().get<Map<String, dynamic>>('/me');
+      final profile = response.data?['data'];
+      if (profile is! Map) throw StateError('No profile returned');
+      if (profile['email_verified'] == false) {
+        emit(AuthEmailUnverified(email: event.email));
+        return;
+      }
 
       _webSocketService.enableReconnection();
       await Future.delayed(const Duration(milliseconds: 300));
@@ -99,9 +96,7 @@ class AuthBloc extends Bloc<AuthEvent, AuthState> {
         confirmPassword: event.confirmPassword,
         phone: event.phone,
       );
-      final token = await DioClient().getToken();
-      if (token == null) throw StateError('Signup session missing');
-      emit(AuthEmailUnverified(email: event.email, token: token));
+      emit(AuthEmailUnverified(email: event.email));
     } on ApiException catch (error) {
       final seconds = error.retryAfterSeconds ?? 0;
       final message = switch (error) {

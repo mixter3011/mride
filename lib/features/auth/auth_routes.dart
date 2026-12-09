@@ -3,6 +3,7 @@ import 'package:go_router/go_router.dart';
 import 'package:mride/features/auth/presentation/otp_screen.dart';
 import 'presentation/account_recovery_screen.dart';
 import 'presentation/bloc/account_recovery_cubit.dart';
+import 'presentation/bloc/otp_cubit.dart';
 import 'presentation/signin_screen.dart';
 import 'presentation/signup_screen.dart';
 
@@ -28,12 +29,13 @@ final List<GoRoute> authRoutes = [
   GoRoute(
     path: '/verify-otp',
     name: 'verifyOtp',
-    builder: (context, state) {
-      final args = state.extra as Map<String, dynamic>?;
-      return OtpScreen(
-        email: args?['email'] ?? '',
-        token: args?['token'] ?? '',
-      );
-    },
+    redirect: (context, state) =>
+        state.extra is String && (state.extra as String).isNotEmpty
+        ? null
+        : '/sign-in',
+    builder: (context, state) => BlocProvider(
+      create: (_) => OtpCubit(state.extra! as String)..sendCode(),
+      child: const OtpScreen(),
+    ),
   ),
 ];

@@ -4,7 +4,6 @@ import 'dart:io';
 import 'package:device_info_plus/device_info_plus.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_bloc/flutter_bloc.dart';
-import 'package:geolocator/geolocator.dart';
 import 'package:go_router/go_router.dart';
 
 import '../../../shared/themes/shad_theme.dart';
@@ -13,6 +12,7 @@ import 'bloc/auth_bloc.dart';
 import 'bloc/auth_event.dart';
 import 'bloc/auth_state.dart';
 import 'components/auth_layout.dart';
+import 'components/auth_location.dart';
 
 class SigninScreen extends StatefulWidget {
   const SigninScreen({super.key});
@@ -34,21 +34,6 @@ class _SigninScreenState extends State<SigninScreen> {
   bool _preparing = false;
   Timer? _retryTimer;
   String? _localError;
-
-  Future<Position> _location() async {
-    if (!await Geolocator.isLocationServiceEnabled()) {
-      throw StateError('Location services are disabled');
-    }
-    var permission = await Geolocator.checkPermission();
-    if (permission == LocationPermission.denied) {
-      permission = await Geolocator.requestPermission();
-    }
-    if (permission == LocationPermission.denied ||
-        permission == LocationPermission.deniedForever) {
-      throw StateError('Location access is unavailable');
-    }
-    return Geolocator.getCurrentPosition();
-  }
 
   @override
   void dispose() {
@@ -77,7 +62,6 @@ class _SigninScreenState extends State<SigninScreen> {
         SignInRequested(
           email: _email.text.trim(),
           password: _password.text,
-          getCurrentLocation: _location,
           deviceId: id ?? 'unknown_device',
           platform: Platform.operatingSystem,
         ),
@@ -103,10 +87,15 @@ class _SigninScreenState extends State<SigninScreen> {
     return null;
   }
 
-  void _onAuthState(BuildContext context, AuthState state) {
+  Future<void> _onAuthState(BuildContext context, AuthState state) async {
     _retryTimer?.cancel();
     if (state is AuthAuthenticated) {
-      context.goNamed('home');
+      await offerPickupLocation(context);
+      if (context.mounted) context.goNamed('home');
+      return;
+    }
+    if (state is AuthEmailUnverified) {
+      context.goNamed('verifyOtp', extra: state.email);
       return;
     }
     if (state is AuthError && state.retryAt != null) {

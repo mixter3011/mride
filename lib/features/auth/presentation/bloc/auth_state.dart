@@ -42,10 +42,9 @@ class AuthError extends AuthState {
 
 class AuthEmailUnverified extends AuthState {
   final String email;
-  final String token;
 
-  const AuthEmailUnverified({required this.email, required this.token});
+  const AuthEmailUnverified({required this.email});
 
   @override
-  List<Object?> get props => [email, token];
+  List<Object?> get props => [email];
 }

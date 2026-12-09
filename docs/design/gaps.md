@@ -84,7 +84,7 @@ Additional **HIDE/FIX** items from the export review:
 - Optional backend improvement: store the route polyline, distance and duration on the ride at creation so passengers do not each call the Routes API (see ui-tasks Open questions).
 
 **DECIDE before implementing the affected behaviour**
-- Auth (F04): confirm signup phone UX, any extra password/OTP policy and approved Terms and Privacy links.
+- Auth (F04): follow the operator answers. OTP uses generic 400 feedback and a 30-second local backoff only on 429 when the server omits Retry-After.
 - Rides and subscriptions (F08/F09/F16): supply the missing recurring operations and decide permitted one-off management actions and what passenger details each role can see.
 - Account settings (F13): decide whether to add account deletion, notification preferences, vehicle settings and multi-vehicle support.
 - Driver verification (F14): confirm rollout and the per-document read contract.

@@ -26,6 +26,7 @@ class AppRouter {
         (route) => GoRoute(
           path: route.path,
           name: route.name,
+          redirect: route.redirect,
           pageBuilder: (context, state) => _buildPageWithTransition(
             context,
             state,

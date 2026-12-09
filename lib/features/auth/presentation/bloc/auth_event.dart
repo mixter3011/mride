@@ -11,14 +11,12 @@ abstract class AuthEvent extends Equatable {
 class SignInRequested extends AuthEvent {
   final String email;
   final String password;
-  final Future<Position> Function() getCurrentLocation;
   final String deviceId;
   final String platform;
 
   const SignInRequested({
     required this.email,
     required this.password,
-    required this.getCurrentLocation,
     required this.deviceId,
     required this.platform,
   });

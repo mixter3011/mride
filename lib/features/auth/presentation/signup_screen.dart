@@ -104,10 +104,7 @@ class _SignUpScreenState extends State<SignUpScreen> {
   void _onAuth(BuildContext context, AuthState state) {
     _retryTimer?.cancel();
     if (state is AuthEmailUnverified) {
-      context.goNamed(
-        'verifyOtp',
-        extra: {'email': state.email, 'token': state.token},
-      );
+      context.goNamed('verifyOtp', extra: state.email);
     } else if (state is AuthError && state.retryAt != null) {
       final remaining = state.retryAt!.difference(DateTime.now());
       if (remaining > Duration.zero) {

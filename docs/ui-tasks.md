@@ -14,9 +14,10 @@ The user adds tasks at the bottom of the table. The agent updates statuses and t
 | F02b | Secure token storage and startup restore via GET /me | [x] | T04 | Migration and startup tests, full Flutter suite |
 | F02c | WebSocket reconnect on 4401 | [x] | T04 | Refresh once and reconnect with rotated access token |
 | F03 | App shell: navigation pattern per Stitch (default bottom nav: Home, Rides, Chats, Profile), notification bell with unread badge, route structure, deep-link target stub | [ ] | - | Matches the Stitch shell in both themes; old drawer removed; route tests |
-| F04 | Auth screens per Stitch: landing, sign in (email + password only, no phone OTP), sign up (domain hint from config, password rules matching the backend policy, Terms/Privacy consent), OTP screen (6 boxes, resend countdown from Retry-After, wrong/expired/locked states), forgot/reset as a linear two-step flow that includes the code field, error mapping | [~] | T06a (done); T06c-T06e for the final OTP flow | Widget tests for validation, OTP states and error mapping; matches Stitch; no overlap of art and fields |
+| F04 | Auth screens per Stitch: landing, sign in (email + password only, no phone OTP), sign up (domain hint from config, password rules matching the backend policy, Terms/Privacy consent), OTP screen (6 boxes, resend countdown from Retry-After, wrong/expired/locked states), forgot/reset as a linear two-step flow that includes the code field, error mapping | [x] | T06a (done); T06c-T06e for the final OTP flow | Widget tests for validation, OTP states and error mapping; matches Stitch; no overlap of art and fields |
 | F04a | Stitch faculty landing and email-only sign in | [x] | T06a | Only email and password are sent. Faculty email validation and recovery entry work |
 | F04b | Stitch signup with consent and documented fields | [x] | T06a | Mobile required, policy links configurable, 8-character minimum |
+| F04c | Stitch OTP and linear recovery | [x] | T06c–T06e | Code entry, resend wait, generic error and password reset |
 | F05 | Avatar: optional photo step after OTP, change/remove on Profile, `AppAvatar` used app-wide | [ ] | T07b-T07d | Crop/compress under 2 MB; presigned upload per contract; null avatar shows initials |
 | F06 | Home map + rides per Stitch: Offer/Request control, single location card, nearby cards, map car markers (rotated by `heading_deg`, idle pulse, time chip), card<->marker sync, own rides pinned with role chip, route line for the selected ride (cached, never on pan) | [ ] | T02, T09 (done) | Joined ride shows in the nearby list; <= ~20 animated markers; route is requested once per origin/destination pair and cached; empty state has an action; cubit mapping tests |
 | F07 | Full-screen location search per Stitch: saved, recent, campus, choose-on-map, "Use current location", Places Autocomplete (New) with debounce, session tokens, stale-request cancel, local-first results, Google attribution when predictions are shown, loading/empty/error/offline states | [ ] | T10a (done); T10b, T10c | Keyboard never covers results; fast first paint; tests for debounce, cancel and out-of-order responses |
@@ -57,6 +58,11 @@ Live trip tracking · Google photo import · Google login.
 
 
 ## Handoff notes (newest first; one entry per session)
+
+### 2026-12-10 — F04c — OTP and recovery complete
+- Rebuilt six-box email verification and aligned linear recovery to the auth layout. Reads `Retry-After`; a 429 without a header uses a 30-second local wait. Sign-in checks verification via `GET /me`.
+- All 22 tests passed. Analysis reported the pre-existing warning and 25 infos. Simulator: complete signup, paste the latest code, and check resend, generic rejection and successful navigation. Then test both recovery steps.
+- Retained the existing optional pickup setup through the auth repository and explained location permission before prompting. OTP routing carries only the account email and uses the stored session for API calls.
 
 ### 2026-12-10 — F04b — signup complete
 - Rebuilt signup with Stitch inputs and the existing auth repository. Consent, first/last name, faculty email, a real mobile number and matching passwords of at least eight characters are required.
