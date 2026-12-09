@@ -11,7 +11,7 @@ The user adds tasks at the bottom of the table. The agent updates statuses and t
 | F01 | Design foundation from Stitch (see F01 documentation handoff below): implement tokens (light + dark) from `token-map.md`, bundle Plus Jakarta Sans / Instrument Sans / Source Code Pro, shared components matching Stitch (`AppAvatar` with initials fallback, `StatusChip`, `EmptyState`, `ErrorState`, `SkeletonBox`, buttons, inputs with leading icon, ride card, notification tile, segmented control, bottom nav), and the time formatter in `lib/core/utils` | [x] | - | Theme values match the tailwind tokens; components render in both themes; formatter tests ("12m", "5h", "Yesterday", "Oct 28", "Oct 28, 2025", never weeks) |
 | F02 | Session layer: DioClient interceptor with rotation header, serialized refresh, `token_expired` retry-once, `token_invalid` sign-out, secure token storage, session restore via `GET /me`, WebSocket reconnect on close 4401 | [~] | T04 (done) | Mocked-Dio tests: concurrent 401s trigger one refresh; no replay loop; app start restores a valid session; the handoff states whether the login-persistence failure was frontend, backend or both |
 | F02a | Rotation header, serialized refresh, at most one replay, invalid-token sign-out | [x] | T04 | Mocked-Dio concurrency, replay and failure tests |
-| F02b | Secure token storage and startup restore via GET /me | [ ] | T04 | Migration and startup tests, full Flutter suite |
+| F02b | Secure token storage and startup restore via GET /me | [x] | T04 | Migration and startup tests, full Flutter suite |
 | F02c | WebSocket reconnect on 4401 | [ ] | T04 | Refresh once and reconnect with rotated access token |
 | F03 | App shell: navigation pattern per Stitch (default bottom nav: Home, Rides, Chats, Profile), notification bell with unread badge, route structure, deep-link target stub | [ ] | - | Matches the Stitch shell in both themes; old drawer removed; route tests |
 | F04 | Auth screens per Stitch: landing, sign in (email + password only, no phone OTP), sign up (domain hint from config, password rules matching the backend policy, Terms/Privacy consent), OTP screen (6 boxes, resend countdown from Retry-After, wrong/expired/locked states), forgot/reset as a linear two-step flow that includes the code field, error mapping | [ ] | T06a (done); T06c-T06e for the final OTP flow | Widget tests for validation, OTP states and error mapping; matches Stitch; no overlap of art and fields |
@@ -55,6 +55,11 @@ Live trip tracking · Google photo import · Google login.
 
 
 ## Handoff notes (newest first; one entry per session)
+
+### 2026-12-10 — F02b — secure storage and startup restore complete
+- Store the token pair in one secure record and migrate old SharedPreferences tokens. Startup validates through `GET /me` before Home or WebSocket connection. A temporary restore error offers retry while keeping credentials.
+- Eight targeted and 15 full-suite tests passed. Full analysis reported the existing unused-variable warning and 25 infos, with no new findings. `test/widget_test.dart` already contains the passing F01 replacement.
+- Old startup trusted token presence alone, another confirmed frontend persistence defect. Backend contribution remains unverified. Simulator: sign in, relaunch, confirm Home opens on a valid session, then relaunch offline to check the retry state. Platform Keychain/Keystore behavior awaits that check.
 
 ### 2026-12-10 — F02a — interceptor complete
 - Resumed on `frontend-redesign` from the committed baseline. Reopened F02/F03/F04 and removed superseded questions. F02 moves to in progress with this checkpoint.

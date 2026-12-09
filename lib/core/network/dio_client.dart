@@ -1,9 +1,12 @@
 import 'dart:async';
-import 'dart:convert';
 import 'dart:io';
 import 'package:dio/dio.dart';
 import 'package:flutter/foundation.dart';
 import 'package:shared_preferences/shared_preferences.dart';
+
+import 'session_store.dart';
+
+enum SessionRestore { authenticated, signInRequired, unavailable }
 
 class ApiException implements Exception {
   final String message;
@@ -29,13 +32,11 @@ class DioClient {
   factory DioClient() => _instance;
 
   late final Dio _dio;
-  late final SharedPreferences _prefs;
-
-  static const String _tokenKey = 'jwt_token';
-  static const String _refreshTokenKey = 'refresh_token';
+  late final SessionStore _store;
+  SessionTokens? _session;
+  bool _sessionLoaded = false;
   static const String baseUrl = 'https://mride.saby.to';
 
-  static const _sessionKey = 'auth_session';
   static const _rotationPaths = {
     '/auth/signup',
     '/auth/signin',
@@ -64,7 +65,7 @@ class DioClient {
   DioClient.test();
 
   Future<void> init({Dio? transport}) async {
-    _prefs = await SharedPreferences.getInstance();
+    _store = SessionStore(await SharedPreferences.getInstance());
 
     _dio =
         transport ??
@@ -93,7 +94,14 @@ class DioClient {
             (key, _) => key.toLowerCase() == 'authorization',
           );
           if (sameOrigin && !_publicPaths.contains(path)) {
-            await _sessionWrites;
+            try {
+              await _ensureSessionLoaded();
+              await _sessionWrites;
+            } catch (error) {
+              return handler.reject(
+                DioException(requestOptions: options, error: error),
+              );
+            }
             final version = options.extra.putIfAbsent(
               _versionKey,
               () => _sessionVersion,
@@ -397,11 +405,10 @@ class DioClient {
     required int expectedVersion,
   }) => _serializeWrite(() async {
     if (_sessionVersion != expectedVersion) return false;
-    final saved = await _prefs.setString(
-      _sessionKey,
-      jsonEncode({'access': access, 'refresh': refresh}),
-    );
-    if (!saved) throw ApiException('Could not save session credentials');
+    final tokens = (accessToken: access, refreshToken: refresh);
+    await _store.write(tokens);
+    _session = tokens;
+    _sessionLoaded = true;
     return _sessionVersion == expectedVersion;
   });
 
@@ -411,23 +418,54 @@ class DioClient {
     return next;
   }
 
-  String? _readToken(String name, String legacyKey) {
-    final saved = _prefs.getString(_sessionKey);
-    if (saved == null) return _prefs.getString(legacyKey);
-    try {
-      final data = jsonDecode(saved);
-      return data is Map && data[name] is String ? data[name] as String : null;
-    } on FormatException {
-      return null;
-    }
+  Future<void> _ensureSessionLoaded() async {
+    if (_sessionLoaded) return;
+    await _serializeWrite(() async {
+      if (_sessionLoaded) return;
+      _session = await _store.read();
+      _sessionLoaded = true;
+    });
   }
 
-  Future<String?> getToken() async => getTokenSync();
+  Future<String?> getToken() async {
+    await _ensureSessionLoaded();
+    return getTokenSync();
+  }
 
-  String? getTokenSync() => _readToken('access', _tokenKey);
+  String? getTokenSync() => _session?.accessToken;
 
-  Future<String?> getRefreshToken() async =>
-      _readToken('refresh', _refreshTokenKey);
+  Future<String?> getRefreshToken() async {
+    await _ensureSessionLoaded();
+    return _session?.refreshToken;
+  }
+
+  Future<SessionRestore> restoreSession() async {
+    final version = _sessionVersion;
+    try {
+      if (await getToken() == null) return SessionRestore.signInRequired;
+      final result = await get<Map<String, dynamic>>('/me');
+      if (version != _sessionVersion) return SessionRestore.signInRequired;
+      final profile = result.data?['data'];
+      if (profile is! Map) return SessionRestore.unavailable;
+      if (profile['email_verified'] == false) {
+        await _clearSession(expectedVersion: version);
+        return SessionRestore.signInRequired;
+      }
+      return SessionRestore.authenticated;
+    } on ApiException catch (error) {
+      if (error.statusCode == 401 || error.statusCode == 404) {
+        try {
+          await _clearSession(expectedVersion: version);
+          return SessionRestore.signInRequired;
+        } catch (_) {
+          return SessionRestore.unavailable;
+        }
+      }
+      return SessionRestore.unavailable;
+    } catch (_) {
+      return SessionRestore.unavailable;
+    }
+  }
 
   Future<void> clearTokens() => _clearSession();
 
@@ -436,16 +474,17 @@ class DioClient {
     final version = ++_sessionVersion;
     try {
       await _serializeWrite(() async {
-        await _prefs.remove(_tokenKey);
-        await _prefs.remove(_refreshTokenKey);
-        await _prefs.remove(_sessionKey);
+        _session = null;
+        _sessionLoaded = true;
+        await _store.clear();
       });
     } finally {
       if (version == _sessionVersion) _authStateController.add(false);
     }
   }
 
-  Future<bool> isAuthenticated() async => isAuthenticatedSync();
+  Future<bool> isAuthenticated() async =>
+      (await getToken())?.isNotEmpty ?? false;
 
   bool isAuthenticatedSync() => getTokenSync()?.isNotEmpty ?? false;
 

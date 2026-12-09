@@ -3,8 +3,13 @@ import 'dart:convert';
 import 'dart:typed_data';
 
 import 'package:dio/dio.dart';
+import 'package:flutter_secure_storage/flutter_secure_storage.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:mride/core/network/dio_client.dart';
+import 'package:mride/core/network/session_store.dart';
+import 'package:mride/features/splash/bloc/splash_bloc.dart';
+import 'package:mride/features/splash/bloc/splash_event.dart';
+import 'package:mride/features/splash/bloc/splash_state.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
 class _Adapter implements HttpClientAdapter {
@@ -37,6 +42,7 @@ void main() {
 
   Future<DioClient> setup(_Adapter adapter) async {
     SharedPreferences.setMockInitialValues({});
+    FlutterSecureStorage.setMockInitialValues({});
     final dio = Dio(BaseOptions(baseUrl: DioClient.baseUrl))
       ..httpClientAdapter = adapter;
     final client = DioClient.test();
@@ -161,6 +167,70 @@ void main() {
         await expectLater(client.post(path), throwsA(isA<ApiException>()));
       }
       expect(await client.getToken(), 'original-access');
+    },
+  );
+
+  test('startup migrates legacy tokens and restores through GET /me', () async {
+    SharedPreferences.setMockInitialValues({
+      'jwt_token': 'legacy-access',
+      'refresh_token': 'legacy-refresh',
+    });
+    FlutterSecureStorage.setMockInitialValues({});
+    final transport = Dio(BaseOptions(baseUrl: DioClient.baseUrl))
+      ..httpClientAdapter = _Adapter((request) {
+        expect(request.path, '/me');
+        expect(request.headers['Authorization'], 'Bearer legacy-access');
+        return reply(200, {
+          'data': {'email_verified': true, 'avatar_url': null},
+        });
+      });
+    final client = DioClient.test();
+    await client.init(transport: transport);
+    addTearDown(client.dispose);
+    final bloc = SplashBloc(client: client);
+    addTearDown(bloc.close);
+    final restored = bloc.stream.firstWhere(
+      (state) => state is SplashAuthenticated,
+    );
+    bloc.add(AppStarted());
+    await restored;
+
+    final prefs = await SharedPreferences.getInstance();
+    expect(prefs.containsKey('jwt_token'), isFalse);
+    expect(prefs.containsKey('refresh_token'), isFalse);
+    expect(prefs.containsKey(SessionStore.key), isFalse);
+    expect(await SessionStore(prefs).read(), (
+      accessToken: 'legacy-access',
+      refreshToken: 'legacy-refresh',
+    ));
+  });
+
+  test('startup keeps credentials during a temporary /me failure', () async {
+    final client = await setup(
+      _Adapter((request) {
+        expect(request.path, '/me');
+        return reply(503, {});
+      }),
+    );
+    expect(await client.restoreSession(), SessionRestore.unavailable);
+    expect(await client.getToken(), 'original-access');
+    expect(await client.getRefreshToken(), 'original-refresh');
+  });
+
+  test(
+    'startup clears stale sessions when /me rejects the credentials',
+    () async {
+      final client = await setup(
+        _Adapter((request) {
+          expect(request.path, '/me');
+          return reply(401, {'code': 'token_invalid'});
+        }),
+      );
+      expect(await client.restoreSession(), SessionRestore.signInRequired);
+      expect(
+        await SessionStore(await SharedPreferences.getInstance()).read(),
+        isNull,
+      );
     },
   );
 }

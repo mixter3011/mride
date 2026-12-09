@@ -16,7 +16,7 @@ import 'firebase_options.dart';
 
 import 'features/auth/presentation/bloc/auth_bloc.dart';
 import 'features/splash/bloc/splash_bloc.dart';
-import 'features/splash/bloc/splash_event.dart';
+import 'features/splash/bloc/splash_state.dart';
 import 'core/services/websocket.dart';
 import 'core/network/dio_client.dart';
 
@@ -79,7 +79,7 @@ class _MyAppState extends State<MyApp> with WidgetsBindingObserver {
       _webSocketService.disconnect();
       AppRouter.router.goNamed('signIn');
     });
-    _initializeWebSocket();
+    _webSocketService.disableReconnection();
   }
 
   @override
@@ -88,20 +88,6 @@ class _MyAppState extends State<MyApp> with WidgetsBindingObserver {
     unawaited(_sessionSubscription.cancel());
     _webSocketService.dispose();
     super.dispose();
-  }
-
-  Future<void> _initializeWebSocket() async {
-    await Future.delayed(const Duration(seconds: 1));
-
-    final dioClient = DioClient();
-    final isAuthenticated = await dioClient.isAuthenticated();
-
-    if (isAuthenticated) {
-      debugPrint('🔐 User is authenticated, connecting WebSocket');
-      await _webSocketService.connect();
-    } else {
-      debugPrint('❌ User not authenticated, skipping WebSocket connection');
-    }
   }
 
   @override
@@ -134,7 +120,7 @@ class _MyAppState extends State<MyApp> with WidgetsBindingObserver {
   Widget build(BuildContext context) {
     return MultiBlocProvider(
       providers: [
-        BlocProvider(create: (_) => SplashBloc()..add(AppStarted())),
+        BlocProvider(create: (_) => SplashBloc()),
         BlocProvider(create: (_) => AuthBloc()),
       ],
       child: ShadApp.router(
@@ -143,7 +129,15 @@ class _MyAppState extends State<MyApp> with WidgetsBindingObserver {
         darkTheme: darkShadTheme,
         routerConfig: AppRouter.router,
         debugShowCheckedModeBanner: false,
-        builder: (context, child) => ScaffoldMessenger(child: child!),
+        builder: (context, child) => BlocListener<SplashBloc, SplashState>(
+          listener: (context, state) {
+            if (state is SplashAuthenticated) {
+              _webSocketService.enableReconnection();
+              unawaited(_webSocketService.connect());
+            }
+          },
+          child: ScaffoldMessenger(child: child!),
+        ),
       ),
     );
   }

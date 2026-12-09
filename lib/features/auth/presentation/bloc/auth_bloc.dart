@@ -101,48 +101,21 @@ class AuthBloc extends Bloc<AuthEvent, AuthState> {
     CheckAuthStatus event,
     Emitter<AuthState> emit,
   ) async {
-    final isAuthenticated = await DioClient().isAuthenticated();
-    if (!isAuthenticated) {
-      _webSocketService.disableReconnection();
-      _webSocketService.disconnect();
-      emit(const AuthUnauthenticated());
-      return;
-    }
-
-    try {
-      await DioClient().get('/auth/profile');
-
-      _webSocketService.enableReconnection();
-
-      await Future.delayed(const Duration(milliseconds: 300));
-
-      await _webSocketService.connect();
-
-      emit(const AuthAuthenticated(user: null));
-    } catch (e) {
-      final refreshToken = await DioClient().getRefreshToken();
-      if (refreshToken != null && refreshToken.isNotEmpty) {
-        final refreshed = await DioClient().handleTokenRefresh();
-        if (refreshed) {
-          try {
-            await DioClient().get('/auth/profile');
-
-            _webSocketService.enableReconnection();
-
-            await Future.delayed(const Duration(milliseconds: 300));
-
-            await _webSocketService.connect();
-
-            emit(const AuthAuthenticated(user: null));
-            return;
-          } catch (e) {}
-        }
-      }
-
-      _webSocketService.disableReconnection();
-      _webSocketService.disconnect();
-      await DioClient().clearTokens();
-      emit(const AuthUnauthenticated());
+    switch (await DioClient().restoreSession()) {
+      case SessionRestore.authenticated:
+        _webSocketService.enableReconnection();
+        await _webSocketService.connect();
+        emit(const AuthAuthenticated());
+      case SessionRestore.signInRequired:
+        _webSocketService.disableReconnection();
+        _webSocketService.disconnect();
+        emit(const AuthUnauthenticated());
+      case SessionRestore.unavailable:
+        emit(
+          const AuthError(
+            message: 'Could not restore your session. Try again.',
+          ),
+        );
     }
   }
 

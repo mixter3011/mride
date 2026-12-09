@@ -1,24 +1,28 @@
 import 'package:bloc/bloc.dart';
+
+import '../../../core/network/dio_client.dart';
 import 'splash_event.dart';
 import 'splash_state.dart';
-import 'package:shared_preferences/shared_preferences.dart';
 
 class SplashBloc extends Bloc<SplashEvent, SplashState> {
-  SplashBloc() : super(SplashInitial()) {
+  SplashBloc({DioClient? client})
+    : _client = client ?? DioClient(),
+      super(SplashInitial()) {
     on<AppStarted>(_onAppStarted);
   }
+
+  final DioClient _client;
 
   Future<void> _onAppStarted(
     AppStarted event,
     Emitter<SplashState> emit,
   ) async {
-    final prefs = await SharedPreferences.getInstance();
-    final token = prefs.getString('jwt_token');
-
-    if (token != null && token.isNotEmpty) {
-      emit(SplashAuthenticated());
-    } else {
-      emit(SplashUnauthenticated());
-    }
+    emit(SplashInitial());
+    final result = await _client.restoreSession();
+    emit(switch (result) {
+      SessionRestore.authenticated => SplashAuthenticated(),
+      SessionRestore.signInRequired => SplashUnauthenticated(),
+      SessionRestore.unavailable => SplashUnavailable(),
+    });
   }
 }

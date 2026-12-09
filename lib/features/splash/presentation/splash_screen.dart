@@ -1,7 +1,15 @@
+import 'dart:async';
+
 import 'package:flutter/material.dart';
 import 'package:go_router/go_router.dart';
 import 'package:lottie/lottie.dart';
-import 'package:mride/core/network/dio_client.dart';
+import 'package:flutter_bloc/flutter_bloc.dart';
+import 'package:mride/shared/themes/shad_theme.dart';
+import 'package:mride/shared/widgets/stitch_components.dart';
+
+import '../bloc/splash_bloc.dart';
+import '../bloc/splash_event.dart';
+import '../bloc/splash_state.dart';
 import 'package:mride/shared/themes/app_colors.dart';
 import 'package:shadcn_ui/shadcn_ui.dart';
 
@@ -18,6 +26,8 @@ class _SplashScreenState extends State<SplashScreen>
   late Animation<double> _fadeAnimation;
   bool _showContent = false;
   bool _isCheckingAuth = true;
+  bool _isUnavailable = false;
+  late final StreamSubscription<SplashState> _startup;
 
   @override
   void initState() {
@@ -30,31 +40,30 @@ class _SplashScreenState extends State<SplashScreen>
       CurvedAnimation(parent: _fadeController, curve: Curves.easeInOut),
     );
 
-    _initializeApp();
+    final bloc = context.read<SplashBloc>();
+    _startup = bloc.stream.listen(_onStartup);
+    bloc.add(AppStarted());
   }
 
   @override
   void dispose() {
+    unawaited(_startup.cancel());
     _fadeController.dispose();
     super.dispose();
   }
 
-  Future<void> _initializeApp() async {
-    await Future.delayed(const Duration(milliseconds: 2000));
-
-    final isLoggedIn = await DioClient().isAuthenticated();
-
+  void _onStartup(SplashState state) {
     if (!mounted) return;
-
-    if (isLoggedIn) {
+    if (state is SplashAuthenticated) {
       context.goNamed('home');
-    } else {
-      setState(() {
-        _isCheckingAuth = false;
-        _showContent = true;
-      });
-      _fadeController.forward();
+      return;
     }
+    setState(() {
+      _isCheckingAuth = state is SplashInitial;
+      _isUnavailable = state is SplashUnavailable;
+      _showContent = state is SplashUnauthenticated;
+    });
+    if (_showContent) _fadeController.forward();
   }
 
   @override
@@ -74,6 +83,18 @@ class _SplashScreenState extends State<SplashScreen>
                   child: Lottie.asset(
                     'assets/lottie/splash.json',
                     fit: BoxFit.cover,
+                  ),
+                ),
+              )
+            : _isUnavailable
+            ? Center(
+                child: SingleChildScrollView(
+                  padding: const EdgeInsets.all(StitchSpace.lg),
+                  child: ErrorState(
+                    title: 'Could not restore your session',
+                    message: 'Check your connection and try again.',
+                    actionLabel: 'Try again',
+                    onRetry: () => context.read<SplashBloc>().add(AppStarted()),
                   ),
                 ),
               )
