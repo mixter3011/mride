@@ -11,6 +11,7 @@ import 'package:shadcn_ui/shadcn_ui.dart';
 import 'package:mride/features/auth/presentation/components/animated_snackbar.dart';
 import 'package:mride/features/auth/presentation/components/custom_text_field.dart';
 
+import '../../../shared/widgets/stitch_components.dart';
 import 'bloc/auth_bloc.dart';
 import 'bloc/auth_event.dart';
 import 'bloc/auth_state.dart';
@@ -288,6 +289,14 @@ class _SigninScreenState extends State<SigninScreen> {
                                           fontWeight: FontWeight.w600,
                                         ),
                                       ),
+                              ),
+                              AppButton(
+                                label: 'Forgot password?',
+                                onPressed: isLoading
+                                    ? null
+                                    : () =>
+                                          context.pushNamed('accountRecovery'),
+                                secondary: true,
                               ),
                               const SizedBox(height: 12),
                               Row(

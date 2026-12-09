@@ -93,6 +93,7 @@ abstract final class StitchSpace {
   static const double xxl = 32;
   static const double xxxl = 48;
   static const double touchTarget = xxxl;
+  static const double authFormWidth = 390;
   static const double icon = 20;
   static const double navIcon = 22;
   static const double divider = 1;
