@@ -1,12 +1,17 @@
+import 'dart:async';
+
 import 'package:flutter/material.dart';
+import 'package:flutter_bloc/flutter_bloc.dart';
+import 'package:flutter_dotenv/flutter_dotenv.dart';
 import 'package:go_router/go_router.dart';
-import 'package:intl_phone_field/intl_phone_field.dart';
-import 'package:lottie/lottie.dart';
-import 'package:mride/features/auth/presentation/components/animated_snackbar.dart';
-import 'package:mride/features/auth/presentation/components/custom_text_field.dart';
-import 'package:shadcn_ui/shadcn_ui.dart';
-import '../../../core/network/dio_client.dart';
-import 'package:awesome_snackbar_content/awesome_snackbar_content.dart';
+import 'package:url_launcher/url_launcher.dart';
+
+import '../../../shared/themes/shad_theme.dart';
+import '../../../shared/widgets/stitch_components.dart';
+import 'bloc/auth_bloc.dart';
+import 'bloc/auth_event.dart';
+import 'bloc/auth_state.dart';
+import 'components/auth_layout.dart';
 
 class SignUpScreen extends StatefulWidget {
   const SignUpScreen({super.key});
@@ -16,319 +21,298 @@ class SignUpScreen extends StatefulWidget {
 }
 
 class _SignUpScreenState extends State<SignUpScreen> {
-  final _formKey = GlobalKey<FormState>();
-  final _firstNameController = TextEditingController();
-  final _lastNameController = TextEditingController();
-  final _emailController = TextEditingController();
-  final _phoneController = TextEditingController();
-  final _passwordController = TextEditingController();
-  final _confirmPasswordController = TextEditingController();
+  static const _domain = String.fromEnvironment(
+    'MRIDE_INSTITUTE_DOMAIN',
+    defaultValue: 'mriu.edu.in',
+  );
+  // TODO(release): set the approved policy URLs in the app environment.
+  static const _devTermsUrl = 'https://example.com/terms';
+  static const _devPrivacyUrl = 'https://example.com/privacy';
 
-  bool _isPasswordVisible = false;
-  bool _isConfirmPasswordVisible = false;
-  bool _agreeToTerms = false;
-
-  String _formattedPhoneNumber = '';
+  final _form = GlobalKey<FormState>();
+  final _first = TextEditingController();
+  final _last = TextEditingController();
+  final _email = TextEditingController();
+  final _mobile = TextEditingController();
+  final _password = TextEditingController();
+  final _confirmation = TextEditingController();
+  Timer? _retryTimer;
+  bool _consent = false;
+  bool _showPassword = false;
+  bool _showConfirmation = false;
 
   @override
   void dispose() {
-    _firstNameController.dispose();
-    _lastNameController.dispose();
-    _emailController.dispose();
-    _phoneController.dispose();
-    _passwordController.dispose();
-    _confirmPasswordController.dispose();
+    _retryTimer?.cancel();
+    for (final controller in [
+      _first,
+      _last,
+      _email,
+      _mobile,
+      _password,
+      _confirmation,
+    ]) {
+      controller.dispose();
+    }
     super.dispose();
   }
 
-  Future<void> _submit() async {
-    final formValid = _formKey.currentState?.validate() ?? false;
-    if (!formValid || !_agreeToTerms) return;
+  String? _required(String? value) =>
+      (value?.trim().isEmpty ?? true) ? 'Required' : null;
 
-    final fullName =
-        '${_firstNameController.text.trim()} ${_lastNameController.text.trim()}';
+  String? _phoneNumber(String? input) {
+    final value = (input ?? '').replaceAll(RegExp(r'[\s()-]'), '');
+    if (RegExp(r'^[0-9]{10}$').hasMatch(value)) return '+91$value';
+    if (RegExp(r'^\+[1-9][0-9]{7,14}$').hasMatch(value)) return value;
+    return null;
+  }
 
-    try {
-      final response = await DioClient().post(
-        '/auth/signup',
-        data: {
-          'full_name': fullName,
-          'email': _emailController.text.trim(),
-          'password': _passwordController.text.trim(),
-          'confirm_password': _confirmPasswordController.text.trim(),
-          'phone': _formattedPhoneNumber,
-        },
+  void _submit() {
+    if (!_consent || !(_form.currentState?.validate() ?? false)) return;
+    final mobile = _phoneNumber(_mobile.text);
+    if (mobile == null) return;
+    context.read<AuthBloc>().add(
+      SignUpRequested(
+        fullName: '${_first.text.trim()} ${_last.text.trim()}',
+        email: _email.text.trim(),
+        phone: mobile,
+        password: _password.text,
+        confirmPassword: _confirmation.text,
+      ),
+    );
+  }
+
+  Future<void> _openPolicy(String name, String fallback) async {
+    final value = dotenv.isInitialized ? dotenv.env[name] : null;
+    final uri = Uri.tryParse(
+      value?.trim().isNotEmpty == true ? value! : fallback,
+    );
+    if (uri != null && uri.scheme == 'https' && uri.host.isNotEmpty) {
+      try {
+        if (await launchUrl(uri, mode: LaunchMode.externalApplication)) return;
+      } catch (_) {
+        // Report unavailable policy links below.
+      }
+    }
+    if (mounted) {
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(content: Text('Could not open this policy.')),
       );
+    }
+  }
 
-      final data = response.data['data'];
-      final token = data['token'] as String;
-      await DioClient().saveTokens(token, data['refresh_token'] as String);
-
-      if (!mounted) return;
-
+  void _onAuth(BuildContext context, AuthState state) {
+    _retryTimer?.cancel();
+    if (state is AuthEmailUnverified) {
       context.goNamed(
         'verifyOtp',
-        extra: {'token': token, 'email': _emailController.text.trim()},
+        extra: {'email': state.email, 'token': state.token},
       );
-    } catch (e) {
-      debugPrint('Signup failed: $e');
-      if (mounted) {
-        AnimatedSnackBar.show(
-          context: context,
-          title: 'Signup Failed',
-          message: e.toString(),
-          contentType: ContentType.failure,
-        );
+    } else if (state is AuthError && state.retryAt != null) {
+      final remaining = state.retryAt!.difference(DateTime.now());
+      if (remaining > Duration.zero) {
+        _retryTimer = Timer(remaining, () {
+          if (mounted) setState(() {});
+        });
       }
     }
   }
 
+  Widget _visibility(bool visible, VoidCallback toggle) => IconButton(
+    tooltip: visible ? 'Hide password' : 'Show password',
+    onPressed: toggle,
+    icon: Icon(
+      visible ? Icons.visibility_off_rounded : Icons.visibility_rounded,
+    ),
+  );
+
   @override
   Widget build(BuildContext context) {
-    final shad = ShadTheme.of(context);
-    return GestureDetector(
-      onTap: () => FocusScope.of(context).unfocus(),
-      child: Scaffold(
-        backgroundColor: shad.colorScheme.background,
-        resizeToAvoidBottomInset: true,
-        body: SafeArea(
-          top: false,
-          child: Stack(
-            children: [
-              Positioned(
-                top: 0,
-                left: 0,
-                child: Opacity(
-                  opacity: 0.4,
-                  child: Lottie.asset(
-                    'assets/lottie/auth.json',
-                    width: 500,
-                    height: 500,
-                    fit: BoxFit.cover,
-                  ),
+    final palette = StitchPalette.of(context);
+    final muted = StitchText.bodyMd.copyWith(
+      color: palette[StitchColor.onSurfaceVariant],
+    );
+    const gap = SizedBox(height: StitchSpace.md);
+    return BlocConsumer<AuthBloc, AuthState>(
+      listener: _onAuth,
+      builder: (context, state) {
+        final busy = state is AuthLoading;
+        final retryLocked =
+            state is AuthError &&
+            (state.retryAt?.isAfter(DateTime.now()) ?? false);
+        return AuthLayout(
+          body: Form(
+            key: _form,
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: [
+                AuthBackBar(
+                  onBack: () {
+                    if (!busy) context.go('/');
+                  },
                 ),
-              ),
-              SingleChildScrollView(
-                padding: const EdgeInsets.symmetric(horizontal: 16),
-                child: Column(
+                const SizedBox(height: StitchSpace.lg),
+                Text('Create faculty account', style: StitchText.headlineLg),
+                const SizedBox(height: StitchSpace.xs),
+                Text(
+                  'Verify your university email to join the MRIIRS carpooling network.',
+                  style: muted,
+                ),
+                const SizedBox(height: StitchSpace.lg),
+                Row(
+                  crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
-                    const SizedBox(height: 90),
-                    Text(
-                      'MRIDE',
-                      style: shad.textTheme.h1Large.copyWith(
-                        color: shad.colorScheme.foreground,
-                        shadows: [
-                          Shadow(
-                            color: Colors.black.withOpacity(0.3),
-                            blurRadius: 6,
-                            offset: const Offset(1, 2),
-                          ),
-                        ],
+                    Expanded(
+                      child: AppInput(
+                        label: 'First name',
+                        controller: _first,
+                        validator: _required,
                       ),
                     ),
-                    const SizedBox(height: 10),
-                    Form(
-                      key: _formKey,
-                      child: Column(
-                        crossAxisAlignment: CrossAxisAlignment.center,
-                        children: [
-                          Text(
-                            'Create your account',
-                            textScaleFactor: 0.75,
-                            style: shad.textTheme.h1,
-                            textAlign: TextAlign.center,
-                          ),
-                          const SizedBox(height: 2),
-                          Text(
-                            'Join our community of trusted travelers',
-                            style: shad.textTheme.p.copyWith(
-                              color: shad.colorScheme.accentForeground,
-                            ),
-                            textAlign: TextAlign.center,
-                          ),
-                          const SizedBox(height: 24),
-                          Row(
-                            children: [
-                              Expanded(
-                                child: CustomTextFormField(
-                                  label: 'First Name',
-                                  hint: 'Sabyasachi',
-                                  controller: _firstNameController,
-                                  validator: (value) => value?.isEmpty == true
-                                      ? 'First name is required'
-                                      : null,
-                                ),
-                              ),
-                              const SizedBox(width: 16),
-                              Expanded(
-                                child: CustomTextFormField(
-                                  label: 'Last Name',
-                                  hint: 'Chakraborty',
-                                  controller: _lastNameController,
-                                  validator: (value) => value?.isEmpty == true
-                                      ? 'Last name is required'
-                                      : null,
-                                ),
-                              ),
-                            ],
-                          ),
-                          const SizedBox(height: 16),
-                          CustomTextFormField(
-                            label: 'Email',
-                            hint: 'example@gmail.com',
-                            controller: _emailController,
-                            keyboardType: TextInputType.emailAddress,
-                            validator: (value) {
-                              if (value?.isEmpty == true) {
-                                return 'Email is required';
-                              }
-                              if (!RegExp(
-                                r'^[\w-\.]+@([\w-]+\.)+[\w-]{2,4}$',
-                              ).hasMatch(value!)) {
-                                return 'Invalid email';
-                              }
-                              return null;
-                            },
-                          ),
-                          const SizedBox(height: 16),
-                          SizedBox(
-                            height: 80,
-                            child: IntlPhoneField(
-                              controller: _phoneController,
-                              decoration: InputDecoration(
-                                label: const Text('Phone Number'),
-                                border: OutlineInputBorder(
-                                  borderRadius: BorderRadius.circular(8),
-                                ),
-                              ),
-                              initialCountryCode: 'IN',
-                              onChanged: (phone) {
-                                setState(() {
-                                  _formattedPhoneNumber = phone.completeNumber;
-                                });
-                              },
-                            ),
-                          ),
-                          CustomTextFormField(
-                            label: 'Password',
-                            hint: 'Create a Strong Password',
-                            controller: _passwordController,
-                            obscureText: !_isPasswordVisible,
-                            suffixIcon: IconButton(
-                              onPressed: () => setState(
-                                () => _isPasswordVisible = !_isPasswordVisible,
-                              ),
-                              icon: Icon(
-                                _isPasswordVisible
-                                    ? Icons.visibility_off
-                                    : Icons.visibility,
-                                size: 16,
-                              ),
-                            ),
-                            validator: (value) =>
-                                value != null && value.length < 8
-                                ? 'Min 8 characters required'
-                                : null,
-                          ),
-                          const SizedBox(height: 14),
-                          CustomTextFormField(
-                            label: 'Confirm Password',
-                            hint: 'Confirm Password',
-                            controller: _confirmPasswordController,
-                            obscureText: !_isConfirmPasswordVisible,
-                            suffixIcon: IconButton(
-                              onPressed: () => setState(
-                                () => _isConfirmPasswordVisible =
-                                    !_isConfirmPasswordVisible,
-                              ),
-                              icon: Icon(
-                                _isConfirmPasswordVisible
-                                    ? Icons.visibility_off
-                                    : Icons.visibility,
-                                size: 16,
-                              ),
-                            ),
-                            validator: (value) =>
-                                value != _passwordController.text
-                                ? 'Passwords do not match'
-                                : null,
-                          ),
-                          const SizedBox(height: 20),
-                          Row(
-                            children: [
-                              ShadCheckbox(
-                                value: _agreeToTerms,
-                                onChanged: (val) =>
-                                    setState(() => _agreeToTerms = val),
-                              ),
-                              const SizedBox(width: 8),
-                              Expanded(
-                                child: Text.rich(
-                                  TextSpan(
-                                    text: 'I agree to the ',
-                                    style: shad.textTheme.small,
-                                    children: [
-                                      TextSpan(
-                                        text: 'Terms of Service',
-                                        style: TextStyle(
-                                          color: shad.colorScheme.primary,
-                                          decoration: TextDecoration.underline,
-                                        ),
-                                      ),
-                                      const TextSpan(text: ' & '),
-                                      TextSpan(
-                                        text: 'Privacy Policy',
-                                        style: TextStyle(
-                                          color: shad.colorScheme.primary,
-                                          decoration: TextDecoration.underline,
-                                        ),
-                                      ),
-                                    ],
-                                  ),
-                                ),
-                              ),
-                            ],
-                          ),
-                          const SizedBox(height: 16),
-                          ShadButton(
-                            width: double.infinity,
-                            onPressed: _agreeToTerms ? _submit : null,
-                            child: const Text(
-                              'Create Account',
-                              style: TextStyle(
-                                fontSize: 16,
-                                fontWeight: FontWeight.w600,
-                              ),
-                            ),
-                          ),
-                          const SizedBox(height: 12),
-                          Row(
-                            mainAxisAlignment: MainAxisAlignment.center,
-                            children: [
-                              const Text("Already have an account? "),
-                              GestureDetector(
-                                onTap: () => context.goNamed('signIn'),
-                                child: Text(
-                                  'Sign In',
-                                  style: TextStyle(
-                                    color: shad.colorScheme.primary,
-                                    fontWeight: FontWeight.w600,
-                                  ),
-                                ),
-                              ),
-                            ],
-                          ),
-                          const SizedBox(height: 20),
-                        ],
+                    const SizedBox(width: StitchSpace.md),
+                    Expanded(
+                      child: AppInput(
+                        label: 'Last name',
+                        controller: _last,
+                        validator: (value) {
+                          if (_required(value) != null) return 'Required';
+                          final name =
+                              '${_first.text.trim()} ${_last.text.trim()}';
+                          return name.runes.length > 100
+                              ? 'Full name is too long.'
+                              : null;
+                        },
                       ),
                     ),
                   ],
                 ),
+                gap,
+                AppInput(
+                  label: 'Institute email',
+                  hint: 'name@$_domain',
+                  icon: Icons.mail_outline_rounded,
+                  controller: _email,
+                  keyboardType: TextInputType.emailAddress,
+                  validator: (value) {
+                    final email = (value ?? '').trim();
+                    final parts = email.split('@');
+                    return parts.length == 2 &&
+                            parts.first.isNotEmpty &&
+                            parts.last.toLowerCase() == _domain.toLowerCase() &&
+                            !RegExp(r'\s').hasMatch(email)
+                        ? null
+                        : 'Enter your faculty email at $_domain.';
+                  },
+                ),
+                const SizedBox(height: StitchSpace.xs),
+                Text(
+                  'We will send a 6-digit verification code to this address.',
+                  style: muted,
+                ),
+                gap,
+                AppInput(
+                  label: 'Mobile number',
+                  icon: Icons.phone_outlined,
+                  controller: _mobile,
+                  keyboardType: TextInputType.phone,
+                  validator: (value) => _phoneNumber(value) == null
+                      ? 'Enter a valid mobile number.'
+                      : null,
+                ),
+                gap,
+                AppInput(
+                  label: 'Password',
+                  icon: Icons.lock_outline_rounded,
+                  controller: _password,
+                  obscureText: !_showPassword,
+                  trailing: _visibility(
+                    _showPassword,
+                    () => setState(() => _showPassword = !_showPassword),
+                  ),
+                  validator: (value) => (value?.runes.length ?? 0) < 8
+                      ? 'Use at least 8 characters.'
+                      : null,
+                ),
+                const SizedBox(height: StitchSpace.xs),
+                Text('At least 8 characters', style: muted),
+                gap,
+                AppInput(
+                  label: 'Confirm password',
+                  icon: Icons.lock_outline_rounded,
+                  controller: _confirmation,
+                  obscureText: !_showConfirmation,
+                  trailing: _visibility(
+                    _showConfirmation,
+                    () =>
+                        setState(() => _showConfirmation = !_showConfirmation),
+                  ),
+                  validator: (value) => value == _password.text
+                      ? null
+                      : 'The passwords do not match.',
+                ),
+                gap,
+                CheckboxListTile(
+                  contentPadding: EdgeInsets.zero,
+                  value: _consent,
+                  onChanged: busy
+                      ? null
+                      : (value) => setState(() => _consent = value ?? false),
+                  controlAffinity: ListTileControlAffinity.leading,
+                  title: Text(
+                    'I agree to the Terms of Service and Privacy Policy.',
+                    style: muted,
+                  ),
+                ),
+                Wrap(
+                  children: [
+                    TextButton(
+                      onPressed: () => _openPolicy('TERMS_URL', _devTermsUrl),
+                      child: const Text('Terms of Service'),
+                    ),
+                    TextButton(
+                      onPressed: () =>
+                          _openPolicy('PRIVACY_URL', _devPrivacyUrl),
+                      child: const Text('Privacy Policy'),
+                    ),
+                  ],
+                ),
+                if (state is AuthError)
+                  Semantics(
+                    liveRegion: true,
+                    child: Text(
+                      state.message,
+                      style: StitchText.bodyMd.copyWith(
+                        color: palette[StitchColor.error],
+                      ),
+                    ),
+                  ),
+                gap,
+                if (busy)
+                  const SkeletonBox(
+                    height: StitchSpace.touchTarget,
+                    semanticLabel: 'Creating account',
+                  )
+                else
+                  AppButton(
+                    label: 'Create account',
+                    onPressed: _consent && !retryLocked ? _submit : null,
+                  ),
+              ],
+            ),
+          ),
+          footer: Wrap(
+            alignment: WrapAlignment.center,
+            crossAxisAlignment: WrapCrossAlignment.center,
+            children: [
+              Text('Already have an account?', style: muted),
+              TextButton(
+                onPressed: busy ? null : () => context.goNamed('signIn'),
+                child: const Text('Sign in'),
               ),
             ],
           ),
-        ),
-      ),
+        );
+      },
     );
   }
 }

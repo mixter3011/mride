@@ -187,7 +187,7 @@ class AppInput extends StatelessWidget {
   const AppInput({
     super.key,
     required this.label,
-    required this.icon,
+    this.icon,
     this.controller,
     this.keyboardType,
     this.obscureText = false,
@@ -199,7 +199,7 @@ class AppInput extends StatelessWidget {
   });
 
   final String label;
-  final IconData icon;
+  final IconData? icon;
   final TextEditingController? controller;
   final TextInputType? keyboardType;
   final bool obscureText;
@@ -250,11 +250,13 @@ class AppInput extends StatelessWidget {
               },
               placeholder: hint == null ? null : Text(hint!),
               trailing: trailing,
-              leading: Icon(
-                icon,
-                size: StitchSpace.icon,
-                color: palette[StitchColor.outline],
-              ),
+              leading: icon == null
+                  ? null
+                  : Icon(
+                      icon,
+                      size: StitchSpace.icon,
+                      color: palette[StitchColor.outline],
+                    ),
               decoration: ShadDecoration(
                 color:
                     palette[palette.brightness == Brightness.light

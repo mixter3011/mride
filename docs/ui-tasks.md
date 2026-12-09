@@ -16,6 +16,7 @@ The user adds tasks at the bottom of the table. The agent updates statuses and t
 | F03 | App shell: navigation pattern per Stitch (default bottom nav: Home, Rides, Chats, Profile), notification bell with unread badge, route structure, deep-link target stub | [ ] | - | Matches the Stitch shell in both themes; old drawer removed; route tests |
 | F04 | Auth screens per Stitch: landing, sign in (email + password only, no phone OTP), sign up (domain hint from config, password rules matching the backend policy, Terms/Privacy consent), OTP screen (6 boxes, resend countdown from Retry-After, wrong/expired/locked states), forgot/reset as a linear two-step flow that includes the code field, error mapping | [~] | T06a (done); T06c-T06e for the final OTP flow | Widget tests for validation, OTP states and error mapping; matches Stitch; no overlap of art and fields |
 | F04a | Stitch faculty landing and email-only sign in | [x] | T06a | Only email and password are sent. Faculty email validation and recovery entry work |
+| F04b | Stitch signup with consent and documented fields | [x] | T06a | Mobile required, policy links configurable, 8-character minimum |
 | F05 | Avatar: optional photo step after OTP, change/remove on Profile, `AppAvatar` used app-wide | [ ] | T07b-T07d | Crop/compress under 2 MB; presigned upload per contract; null avatar shows initials |
 | F06 | Home map + rides per Stitch: Offer/Request control, single location card, nearby cards, map car markers (rotated by `heading_deg`, idle pulse, time chip), card<->marker sync, own rides pinned with role chip, route line for the selected ride (cached, never on pan) | [ ] | T02, T09 (done) | Joined ride shows in the nearby list; <= ~20 animated markers; route is requested once per origin/destination pair and cached; empty state has an action; cubit mapping tests |
 | F07 | Full-screen location search per Stitch: saved, recent, campus, choose-on-map, "Use current location", Places Autocomplete (New) with debounce, session tokens, stale-request cancel, local-first results, Google attribution when predictions are shown, loading/empty/error/offline states | [ ] | T10a (done); T10b, T10c | Keyboard never covers results; fast first paint; tests for debounce, cancel and out-of-order responses |
@@ -56,6 +57,11 @@ Live trip tracking · Google photo import · Google login.
 
 
 ## Handoff notes (newest first; one entry per session)
+
+### 2026-12-10 — F04b — signup complete
+- Rebuilt signup with Stitch inputs and the existing auth repository. Consent, first/last name, faculty email, a real mobile number and matching passwords of at least eight characters are required.
+- All 21 tests passed. Analysis reported the baseline warning and 25 infos. Simulator: try signup from the landing page, check both consent links and invalid inputs, then submit a faculty account to open verification.
+- Mobile number is the approved Stitch deviation until T23. Configure the approved `TERMS_URL` and `PRIVACY_URL` values before release.
 
 ### 2026-12-10 — F04a — Stitch landing and sign-in complete
 - Reused the existing F04a tag and completed the visual pass. Landing uses local campus artwork and supported trust cards. Sign-in uses shared inputs, accessible password controls, inline errors and the server rate-limit wait.

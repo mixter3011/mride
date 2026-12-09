@@ -33,9 +33,6 @@ class SignUpRequested extends AuthEvent {
   final String password;
   final String confirmPassword;
   final String phone;
-  final Future<Position> Function() getCurrentLocation;
-  final String deviceId;
-  final String platform;
 
   const SignUpRequested({
     required this.fullName,
@@ -43,9 +40,6 @@ class SignUpRequested extends AuthEvent {
     required this.password,
     required this.confirmPassword,
     required this.phone,
-    required this.getCurrentLocation,
-    required this.deviceId,
-    required this.platform,
   });
 
   @override
@@ -55,8 +49,6 @@ class SignUpRequested extends AuthEvent {
     password,
     confirmPassword,
     phone,
-    deviceId,
-    platform,
   ];
 }
 
