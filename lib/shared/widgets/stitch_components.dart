@@ -192,6 +192,10 @@ class AppInput extends StatelessWidget {
     this.keyboardType,
     this.obscureText = false,
     this.onChanged,
+    this.hint,
+    this.trailing,
+    this.labelAction,
+    this.validator,
   });
 
   final String label;
@@ -200,31 +204,83 @@ class AppInput extends StatelessWidget {
   final TextInputType? keyboardType;
   final bool obscureText;
   final ValueChanged<String>? onChanged;
+  final String? hint;
+  final Widget? trailing;
+  final Widget? labelAction;
+  final FormFieldValidator<String>? validator;
 
   @override
   Widget build(BuildContext context) {
     final palette = StitchPalette.of(context);
-    return Column(
-      crossAxisAlignment: CrossAxisAlignment.start,
-      mainAxisSize: MainAxisSize.min,
-      children: [
-        ExcludeSemantics(child: Text(label, style: StitchText.labelMd)),
-        const SizedBox(height: StitchSpace.xs),
-        Semantics(
-          label: label,
-          child: ShadInput(
-            controller: controller,
-            keyboardType: keyboardType,
-            obscureText: obscureText,
-            onChanged: onChanged,
-            leading: Icon(
-              icon,
-              size: StitchSpace.icon,
-              color: palette[StitchColor.onSurfaceVariant],
+    final labelText = ExcludeSemantics(
+      child: Text(
+        label,
+        style: StitchText.labelMd.copyWith(
+          color: palette[StitchColor.onSurfaceVariant],
+        ),
+      ),
+    );
+    return FormField<String>(
+      validator: validator == null
+          ? null
+          : (value) => validator!(controller?.text ?? value),
+      builder: (field) => Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          if (labelAction == null) ...[
+            labelText,
+            const SizedBox(height: StitchSpace.xs),
+          ] else
+            Row(
+              children: [
+                Expanded(child: labelText),
+                labelAction!,
+              ],
+            ),
+          Semantics(
+            label: label,
+            child: ShadInput(
+              controller: controller,
+              keyboardType: keyboardType,
+              obscureText: obscureText,
+              onChanged: (value) {
+                field.didChange(value);
+                onChanged?.call(value);
+              },
+              placeholder: hint == null ? null : Text(hint!),
+              trailing: trailing,
+              leading: Icon(
+                icon,
+                size: StitchSpace.icon,
+                color: palette[StitchColor.outline],
+              ),
+              decoration: ShadDecoration(
+                color:
+                    palette[palette.brightness == Brightness.light
+                        ? StitchColor.surfaceContainerLow
+                        : StitchColor.surfaceContainer],
+                border: ShadBorder.all(
+                  color: palette[StitchColor.outlineVariant],
+                  radius: StitchRadius.md,
+                ),
+              ),
             ),
           ),
-        ),
-      ],
+          if (field.errorText case final error?) ...[
+            const SizedBox(height: StitchSpace.xs),
+            Semantics(
+              liveRegion: true,
+              child: Text(
+                error,
+                style: StitchText.bodyMd.copyWith(
+                  color: palette[StitchColor.error],
+                ),
+              ),
+            ),
+          ],
+        ],
+      ),
     );
   }
 }

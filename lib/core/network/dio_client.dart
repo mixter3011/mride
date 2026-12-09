@@ -12,8 +12,14 @@ class ApiException implements Exception {
   final String message;
   final int? statusCode;
   final dynamic data;
+  final int? retryAfterSeconds;
 
-  ApiException(this.message, {this.statusCode, this.data});
+  ApiException(
+    this.message, {
+    this.statusCode,
+    this.data,
+    this.retryAfterSeconds,
+  });
 
   @override
   String toString() => 'ApiException: $message (Status: $statusCode)';
@@ -370,7 +376,10 @@ class DioClient {
           return ApiException(
             message is String ? message : 'Request failed',
             statusCode: statusCode,
-            data: error.response?.data,
+            data: data,
+            retryAfterSeconds: int.tryParse(
+              error.response?.headers.value('retry-after') ?? '',
+            ),
           );
         case DioExceptionType.cancel:
           return ApiException('Request cancelled');

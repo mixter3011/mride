@@ -23,6 +23,12 @@ class AuthBloc extends Bloc<AuthEvent, AuthState> {
     SignInRequested event,
     Emitter<AuthState> emit,
   ) async {
+    final current = state;
+    if (current is AuthLoading ||
+        (current is AuthError &&
+            (current.retryAt?.isAfter(DateTime.now()) ?? false))) {
+      return;
+    }
     emit(const AuthLoading());
 
     try {
@@ -47,8 +53,29 @@ class AuthBloc extends Bloc<AuthEvent, AuthState> {
       await _webSocketService.connect();
 
       emit(AuthAuthenticated(user: user));
-    } catch (e) {
-      emit(AuthError(message: e.toString()));
+    } on ApiException catch (error) {
+      final seconds = error.retryAfterSeconds ?? 0;
+      final message = switch (error) {
+        NetworkException() =>
+          'Could not connect. Check your connection and try again.',
+        ApiException(statusCode: 401) =>
+          'That email and password did not match.',
+        ApiException(statusCode: 403) =>
+          'Use an eligible MRIIRS faculty email.',
+        ApiException(statusCode: 429) =>
+          'Too many attempts. Try again shortly.',
+        _ => 'Could not sign in. Please try again.',
+      };
+      emit(
+        AuthError(
+          message: message,
+          retryAt: error.statusCode == 429 && seconds > 0
+              ? DateTime.now().add(Duration(seconds: seconds))
+              : null,
+        ),
+      );
+    } catch (_) {
+      emit(const AuthError(message: 'Could not sign in. Please try again.'));
     }
   }
 

@@ -15,7 +15,7 @@ The user adds tasks at the bottom of the table. The agent updates statuses and t
 | F02c | WebSocket reconnect on 4401 | [x] | T04 | Refresh once and reconnect with rotated access token |
 | F03 | App shell: navigation pattern per Stitch (default bottom nav: Home, Rides, Chats, Profile), notification bell with unread badge, route structure, deep-link target stub | [ ] | - | Matches the Stitch shell in both themes; old drawer removed; route tests |
 | F04 | Auth screens per Stitch: landing, sign in (email + password only, no phone OTP), sign up (domain hint from config, password rules matching the backend policy, Terms/Privacy consent), OTP screen (6 boxes, resend countdown from Retry-After, wrong/expired/locked states), forgot/reset as a linear two-step flow that includes the code field, error mapping | [~] | T06a (done); T06c-T06e for the final OTP flow | Widget tests for validation, OTP states and error mapping; matches Stitch; no overlap of art and fields |
-| F04a | Email-only sign-in form and request payload | [x] | T06a | Only email and password are sent. Faculty email validation and recovery entry work |
+| F04a | Stitch faculty landing and email-only sign in | [x] | T06a | Only email and password are sent. Faculty email validation and recovery entry work |
 | F05 | Avatar: optional photo step after OTP, change/remove on Profile, `AppAvatar` used app-wide | [ ] | T07b-T07d | Crop/compress under 2 MB; presigned upload per contract; null avatar shows initials |
 | F06 | Home map + rides per Stitch: Offer/Request control, single location card, nearby cards, map car markers (rotated by `heading_deg`, idle pulse, time chip), card<->marker sync, own rides pinned with role chip, route line for the selected ride (cached, never on pan) | [ ] | T02, T09 (done) | Joined ride shows in the nearby list; <= ~20 animated markers; route is requested once per origin/destination pair and cached; empty state has an action; cubit mapping tests |
 | F07 | Full-screen location search per Stitch: saved, recent, campus, choose-on-map, "Use current location", Places Autocomplete (New) with debounce, session tokens, stale-request cancel, local-first results, Google attribution when predictions are shown, loading/empty/error/offline states | [ ] | T10a (done); T10b, T10c | Keyboard never covers results; fast first paint; tests for debounce, cancel and out-of-order responses |
@@ -56,6 +56,11 @@ Live trip tracking · Google photo import · Google login.
 
 
 ## Handoff notes (newest first; one entry per session)
+
+### 2026-12-10 — F04a — Stitch landing and sign-in complete
+- Reused the existing F04a tag and completed the visual pass. Landing uses local campus artwork and supported trust cards. Sign-in uses shared inputs, accessible password controls, inline errors and the server rate-limit wait.
+- Full Flutter test suite passed all 20 tests. Analysis reported the existing warning and infos and one new braces lint, corrected before checkpoint.
+- Simulator: open the app signed out, check both landing actions, then verify Sign in, Forgot password, password visibility and inline validation on a short screen.
 
 ### 2026-12-10 — F04a — email-only sign-in complete
 - Removed phone from the sign-in form and request, retained the signup phone field, and added the configured faculty-domain hint and validation. Passwords are sent untrimmed.

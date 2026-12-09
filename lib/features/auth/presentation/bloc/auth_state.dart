@@ -32,10 +32,12 @@ class AuthUnauthenticated extends AuthState {
 class AuthError extends AuthState {
   final String message;
 
-  const AuthError({required this.message});
+  final DateTime? retryAt;
+
+  const AuthError({required this.message, this.retryAt});
 
   @override
-  List<Object?> get props => [message];
+  List<Object?> get props => [message, retryAt];
 }
 
 class AuthEmailUnverified extends AuthState {

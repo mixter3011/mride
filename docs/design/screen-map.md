@@ -4,7 +4,7 @@ Each export stem below identifies an HTML/PNG pair under `screens/`. The Home Re
 
 | Stitch export stem | App screen | Flutter route or entry | Task | Backend endpoints and external services | Today |
 |---|---|---|---|---|---|
-| `landing/landing` | Faculty landing | `/` startup entry | F04 | No landing API. Startup restore uses `GET /me` in F02 | Partial. Splash at `/`, faculty landing absent |
+| `landing/landing` | Faculty landing | `/` startup entry | F04 | No landing API. Startup restore uses `GET /me` in F02 | Yes. Faculty landing follows signed-out startup at `/` |
 | `sign in/signin` | Sign in | `/sign-in` | F04 | `POST /auth/signin` | Yes. Sign-in screen |
 | `signup/signup` | Sign up | `/sign-up` | F04 | `POST /auth/signup` | Yes. Signup screen |
 | `otp/otp` | Email OTP | `/verify-otp` | F04 | `POST /auth/send-email-otp`, `POST /auth/verify-email-otp` | Yes. OTP screen |

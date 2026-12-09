@@ -1,242 +1,205 @@
-import 'dart:async';
-
 import 'package:flutter/material.dart';
-import 'package:go_router/go_router.dart';
-import 'package:lottie/lottie.dart';
 import 'package:flutter_bloc/flutter_bloc.dart';
-import 'package:mride/shared/themes/shad_theme.dart';
-import 'package:mride/shared/widgets/stitch_components.dart';
+import 'package:go_router/go_router.dart';
 
+import '../../../shared/themes/shad_theme.dart';
+import '../../../shared/widgets/stitch_components.dart';
+import '../../auth/presentation/components/auth_layout.dart';
 import '../bloc/splash_bloc.dart';
 import '../bloc/splash_event.dart';
 import '../bloc/splash_state.dart';
-import 'package:mride/shared/themes/app_colors.dart';
-import 'package:shadcn_ui/shadcn_ui.dart';
 
-class SplashScreen extends StatefulWidget {
+class SplashScreen extends StatelessWidget {
   const SplashScreen({super.key});
 
   @override
-  State<SplashScreen> createState() => _SplashScreenState();
+  Widget build(BuildContext context) => const _StartupView();
 }
 
-class _SplashScreenState extends State<SplashScreen>
-    with TickerProviderStateMixin {
-  late AnimationController _fadeController;
-  late Animation<double> _fadeAnimation;
-  bool _showContent = false;
-  bool _isCheckingAuth = true;
-  bool _isUnavailable = false;
-  late final StreamSubscription<SplashState> _startup;
+class _StartupView extends StatefulWidget {
+  const _StartupView();
 
+  @override
+  State<_StartupView> createState() => _StartupViewState();
+}
+
+class _StartupViewState extends State<_StartupView> {
   @override
   void initState() {
     super.initState();
-    _fadeController = AnimationController(
-      duration: const Duration(milliseconds: 800),
-      vsync: this,
-    );
-    _fadeAnimation = Tween<double>(begin: 0.0, end: 1.0).animate(
-      CurvedAnimation(parent: _fadeController, curve: Curves.easeInOut),
-    );
-
-    final bloc = context.read<SplashBloc>();
-    _startup = bloc.stream.listen(_onStartup);
-    bloc.add(AppStarted());
+    context.read<SplashBloc>().add(AppStarted());
   }
 
   @override
-  void dispose() {
-    unawaited(_startup.cancel());
-    _fadeController.dispose();
-    super.dispose();
-  }
+  Widget build(BuildContext context) => BlocConsumer<SplashBloc, SplashState>(
+    listener: (context, state) {
+      if (state is SplashAuthenticated) context.goNamed('home');
+    },
+    builder: (context, state) => switch (state) {
+      SplashUnauthenticated() => const FacultyLanding(),
+      SplashUnavailable() => AuthLayout(
+        body: ErrorState(
+          title: 'Could not restore your session',
+          message: 'Check your connection and try again.',
+          actionLabel: 'Try again',
+          onRetry: () => context.read<SplashBloc>().add(AppStarted()),
+        ),
+      ),
+      _ => const Scaffold(
+        body: Center(
+          child: SkeletonBox(
+            height: StitchSpace.touchTarget,
+            width: StitchSpace.xxxl * 3,
+            semanticLabel: 'Checking your session',
+          ),
+        ),
+      ),
+    },
+  );
+}
 
-  void _onStartup(SplashState state) {
-    if (!mounted) return;
-    if (state is SplashAuthenticated) {
-      context.goNamed('home');
-      return;
-    }
-    setState(() {
-      _isCheckingAuth = state is SplashInitial;
-      _isUnavailable = state is SplashUnavailable;
-      _showContent = state is SplashUnauthenticated;
-    });
-    if (_showContent) _fadeController.forward();
-  }
+class FacultyLanding extends StatelessWidget {
+  const FacultyLanding({super.key});
 
   @override
   Widget build(BuildContext context) {
-    final shad = ShadTheme.of(context);
-    final screenHeight = MediaQuery.of(context).size.height;
-    final screenWidth = MediaQuery.of(context).size.width;
-
-    return Scaffold(
-      backgroundColor: shad.colorScheme.background,
-      body: SafeArea(
-        child: _isCheckingAuth
-            ? Center(
-                child: SizedBox(
-                  width: 200,
-                  height: 200,
-                  child: Lottie.asset(
-                    'assets/lottie/splash.json',
-                    fit: BoxFit.cover,
-                  ),
+    final palette = StitchPalette.of(context);
+    final foreground = palette[StitchColor.onSurface];
+    final muted = palette[StitchColor.onSurfaceVariant];
+    return AuthLayout(
+      body: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          Row(
+            children: [
+              Container(
+                width: StitchSpace.touchTarget,
+                height: StitchSpace.touchTarget,
+                decoration: BoxDecoration(
+                  color: palette[StitchColor.primaryContainer],
+                  borderRadius: StitchRadius.md,
                 ),
-              )
-            : _isUnavailable
-            ? Center(
-                child: SingleChildScrollView(
-                  padding: const EdgeInsets.all(StitchSpace.lg),
-                  child: ErrorState(
-                    title: 'Could not restore your session',
-                    message: 'Check your connection and try again.',
-                    actionLabel: 'Try again',
-                    onRetry: () => context.read<SplashBloc>().add(AppStarted()),
-                  ),
-                ),
-              )
-            : Padding(
-                padding: const EdgeInsets.symmetric(horizontal: 30),
-                child: Column(
-                  children: [
-                    Expanded(
-                      flex: 3,
-                      child: Stack(
-                        alignment: Alignment.center,
-                        children: [
-                          SizedBox(
-                            width: screenWidth * 0.8,
-                            height: screenWidth * 0.8,
-                            child: Lottie.asset(
-                              'assets/lottie/splash.json',
-                              fit: BoxFit.contain,
-                            ),
-                          ),
-                          Positioned(
-                            bottom: screenWidth * 0.1,
-                            child: Text(
-                              'MRIDE',
-                              style: shad.textTheme.h1Large.copyWith(
-                                fontWeight: FontWeight.bold,
-                              ),
-                            ),
-                          ),
-                        ],
-                      ),
-                    ),
-
-                    if (_showContent)
-                      FadeTransition(
-                        opacity: _fadeAnimation,
-                        child: SizedBox(
-                          height: screenHeight * 0.25,
-                          child: Column(
-                            mainAxisAlignment: MainAxisAlignment.center,
-                            children: [
-                              Text(
-                                'Share the Journey',
-                                style: shad.textTheme.h1.copyWith(),
-                                textAlign: TextAlign.center,
-                              ),
-                              const SizedBox(height: 8),
-                              Text(
-                                'Split the Cost',
-                                style: shad.textTheme.h1.copyWith(
-                                  color: AppColors.blue600,
-                                ),
-                                textAlign: TextAlign.center,
-                              ),
-                              const SizedBox(height: 16),
-                              Padding(
-                                padding: const EdgeInsets.symmetric(
-                                  horizontal: 16,
-                                ),
-                                child: Text(
-                                  'Connect with fellow travelers, reduce your carbon footprint, and save money on your commute.',
-                                  style: shad.textTheme.p.copyWith(height: 1.4),
-                                  textAlign: TextAlign.center,
-                                  maxLines: 3,
-                                  overflow: TextOverflow.ellipsis,
-                                ),
-                              ),
-                            ],
-                          ),
-                        ),
-                      ),
-
-                    if (_showContent)
-                      Expanded(
-                        flex: 2,
-                        child: FadeTransition(
-                          opacity: _fadeAnimation,
-                          child: Column(
-                            mainAxisAlignment: MainAxisAlignment.center,
-                            children: [
-                              ShadButton(
-                                leading: const Icon(
-                                  LucideIcons.logIn,
-                                  size: 22,
-                                ),
-                                width: 200,
-                                child: const Text(
-                                  'SIGN IN',
-                                  style: TextStyle(
-                                    fontSize: 18,
-                                    fontWeight: FontWeight.w600,
-                                  ),
-                                ),
-                                onPressed: () => context.goNamed('signIn'),
-                              ),
-                              const SizedBox(height: 16),
-                              Text(
-                                'Don\'t have an account?',
-                                style: shad.textTheme.small.copyWith(
-                                  fontSize: 14,
-                                ),
-                              ),
-                              const SizedBox(height: 12),
-                              ShadButton.outline(
-                                leading: const Icon(
-                                  LucideIcons.userPlus,
-                                  size: 20,
-                                ),
-                                width: 200,
-                                child: const Text(
-                                  'SIGN UP',
-                                  style: TextStyle(
-                                    fontSize: 18,
-                                    fontWeight: FontWeight.w600,
-                                  ),
-                                ),
-                                onPressed: () => context.goNamed('signUp'),
-                              ),
-                            ],
-                          ),
-                        ),
-                      ),
-
-                    if (_showContent)
-                      FadeTransition(
-                        opacity: _fadeAnimation,
-                        child: Padding(
-                          padding: const EdgeInsets.only(bottom: 30),
-                          child: Text(
-                            'Making transportation affordable, sustainable & social.\nMade & © by Sabysasachi.',
-                            style: shad.textTheme.small.copyWith(
-                              color: shad.colorScheme.mutedForeground,
-                              fontSize: 12,
-                              height: 1.4,
-                            ),
-                            textAlign: TextAlign.center,
-                          ),
-                        ),
-                      ),
-                  ],
+                child: Icon(
+                  Icons.directions_car_rounded,
+                  color: palette[StitchColor.onPrimaryContainer],
                 ),
               ),
+              const SizedBox(width: StitchSpace.sm),
+              Expanded(child: Text('MRIDE', style: StitchText.titleLg)),
+              const Flexible(
+                child: StatusChip(
+                  label: 'MRIIRS Faculty',
+                  tone: StatusTone.success,
+                  icon: Icons.verified_rounded,
+                ),
+              ),
+            ],
+          ),
+          const SizedBox(height: StitchSpace.xxxl),
+          ClipRRect(
+            borderRadius: StitchRadius.xl,
+            child: AspectRatio(
+              aspectRatio: 16 / 9,
+              child: Image.asset(
+                'assets/images/faculty_commute.jpg',
+                fit: BoxFit.cover,
+                excludeFromSemantics: true,
+              ),
+            ),
+          ),
+          const SizedBox(height: StitchSpace.xl),
+          Text.rich(
+            TextSpan(
+              text: 'Share your commute.\n',
+              children: [
+                TextSpan(
+                  text: 'Split the cost.',
+                  style: TextStyle(color: palette[StitchColor.primary]),
+                ),
+              ],
+            ),
+            style: StitchText.displayMobile.copyWith(color: foreground),
+          ),
+          const SizedBox(height: StitchSpace.xl),
+          Text(
+            'Verified carpooling exclusively for MRIIRS faculty and staff across Faridabad and Delhi NCR.',
+            style: StitchText.bodyLg.copyWith(color: muted),
+          ),
+          const SizedBox(height: StitchSpace.xl),
+          const Row(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Expanded(
+                child: _TrustCard(
+                  icon: Icons.badge_outlined,
+                  label: 'Verified faculty email',
+                ),
+              ),
+              SizedBox(width: StitchSpace.sm),
+              Expanded(
+                child: _TrustCard(
+                  icon: Icons.chat_bubble_outline_rounded,
+                  label: 'Chat with co-travellers',
+                ),
+              ),
+            ],
+          ),
+        ],
+      ),
+      footer: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          AppButton(
+            label: 'Sign in with faculty email',
+            onPressed: () => context.pushNamed('signIn'),
+          ),
+          const SizedBox(height: StitchSpace.md),
+          AppButton(
+            label: 'Create faculty account',
+            secondary: true,
+            onPressed: () => context.pushNamed('signUp'),
+          ),
+          const SizedBox(height: StitchSpace.md),
+          Text(
+            'MRIDE • MRIIRS Faculty Mobility • Faridabad',
+            textAlign: TextAlign.center,
+            style: StitchText.bodyMd.copyWith(color: muted),
+          ),
+        ],
+      ),
+    );
+  }
+}
+
+class _TrustCard extends StatelessWidget {
+  const _TrustCard({required this.icon, required this.label});
+
+  final IconData icon;
+  final String label;
+
+  @override
+  Widget build(BuildContext context) {
+    final palette = StitchPalette.of(context);
+    return Container(
+      padding: const EdgeInsets.all(StitchSpace.md),
+      decoration: BoxDecoration(
+        color:
+            palette[palette.brightness == Brightness.light
+                ? StitchColor.surfaceContainerLow
+                : StitchColor.surfaceContainer],
+        borderRadius: StitchRadius.md,
+      ),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Icon(
+            icon,
+            size: StitchSpace.icon,
+            color: palette[StitchColor.primary],
+          ),
+          const SizedBox(height: StitchSpace.xs),
+          Text(label, style: StitchText.labelMd),
+        ],
       ),
     );
   }

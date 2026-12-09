@@ -1,19 +1,18 @@
+import 'dart:async';
 import 'dart:io';
-import 'package:awesome_snackbar_content/awesome_snackbar_content.dart';
+
 import 'package:device_info_plus/device_info_plus.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_bloc/flutter_bloc.dart';
 import 'package:geolocator/geolocator.dart';
 import 'package:go_router/go_router.dart';
-import 'package:lottie/lottie.dart';
-import 'package:shadcn_ui/shadcn_ui.dart';
-import 'package:mride/features/auth/presentation/components/animated_snackbar.dart';
-import 'package:mride/features/auth/presentation/components/custom_text_field.dart';
 
+import '../../../shared/themes/shad_theme.dart';
 import '../../../shared/widgets/stitch_components.dart';
 import 'bloc/auth_bloc.dart';
 import 'bloc/auth_event.dart';
 import 'bloc/auth_state.dart';
+import 'components/auth_layout.dart';
 
 class SigninScreen extends StatefulWidget {
   const SigninScreen({super.key});
@@ -23,289 +22,220 @@ class SigninScreen extends StatefulWidget {
 }
 
 class _SigninScreenState extends State<SigninScreen> {
-  static const _instituteDomain = String.fromEnvironment(
+  static const _domain = String.fromEnvironment(
     'MRIDE_INSTITUTE_DOMAIN',
     defaultValue: 'mriu.edu.in',
   );
 
   final _formKey = GlobalKey<FormState>();
-  final _emailController = TextEditingController();
-  final _passwordController = TextEditingController();
-  bool _isPasswordVisible = false;
+  final _email = TextEditingController();
+  final _password = TextEditingController();
+  bool _showPassword = false;
+  bool _preparing = false;
+  Timer? _retryTimer;
+  String? _localError;
+
+  Future<Position> _location() async {
+    if (!await Geolocator.isLocationServiceEnabled()) {
+      throw StateError('Location services are disabled');
+    }
+    var permission = await Geolocator.checkPermission();
+    if (permission == LocationPermission.denied) {
+      permission = await Geolocator.requestPermission();
+    }
+    if (permission == LocationPermission.denied ||
+        permission == LocationPermission.deniedForever) {
+      throw StateError('Location access is unavailable');
+    }
+    return Geolocator.getCurrentPosition();
+  }
 
   @override
   void dispose() {
-    _emailController.dispose();
-    _passwordController.dispose();
+    _retryTimer?.cancel();
+    _email.dispose();
+    _password.dispose();
     super.dispose();
   }
 
-  Future<Position> _getCurrentPosition() async {
-    bool serviceEnabled = await Geolocator.isLocationServiceEnabled();
-    if (!serviceEnabled) throw Exception('Location services are disabled');
-
-    LocationPermission permission = await Geolocator.checkPermission();
-    if (permission == LocationPermission.denied) {
-      permission = await Geolocator.requestPermission();
-      if (permission == LocationPermission.denied) {
-        throw Exception('Location permissions are denied');
-      }
-    }
-
-    if (permission == LocationPermission.deniedForever) {
-      throw Exception('Location permissions are permanently denied');
-    }
-
-    return await Geolocator.getCurrentPosition(
-      desiredAccuracy: LocationAccuracy.high,
-    );
-  }
-
-  Future<String> _getDeviceId() async {
-    final deviceInfo = DeviceInfoPlugin();
-    if (Platform.isAndroid) {
-      final androidInfo = await deviceInfo.androidInfo;
-      return androidInfo.id;
-    } else if (Platform.isIOS) {
-      final iosInfo = await deviceInfo.iosInfo;
-      return iosInfo.identifierForVendor ?? 'unknown_ios';
-    }
-    return 'unknown_device';
-  }
-
-  String _getPlatformType() {
-    if (Platform.isAndroid) return 'android';
-    if (Platform.isIOS) return 'ios';
-    return 'unknown';
-  }
-
-  Future<void> _handleSignIn() async {
-    final formValid = _formKey.currentState?.validate() ?? false;
-    if (!formValid) return;
-
-    final email = _emailController.text.trim();
-    final password = _passwordController.text;
-
+  Future<void> _submit() async {
+    if (_preparing || !(_formKey.currentState?.validate() ?? false)) return;
+    FocusScope.of(context).unfocus();
+    setState(() {
+      _preparing = true;
+      _localError = null;
+    });
     try {
-      final deviceId = await _getDeviceId();
-      final platform = _getPlatformType();
-
+      final device = DeviceInfoPlugin();
+      final id = Platform.isAndroid
+          ? (await device.androidInfo).id
+          : Platform.isIOS
+          ? (await device.iosInfo).identifierForVendor
+          : null;
       if (!mounted) return;
-
       context.read<AuthBloc>().add(
         SignInRequested(
-          email: email,
-          password: password,
-          getCurrentLocation: _getCurrentPosition,
-          deviceId: deviceId,
-          platform: platform,
+          email: _email.text.trim(),
+          password: _password.text,
+          getCurrentLocation: _location,
+          deviceId: id ?? 'unknown_device',
+          platform: Platform.operatingSystem,
         ),
       );
-    } catch (e) {
+    } catch (_) {
       if (mounted) {
-        AnimatedSnackBar.show(
-          context: context,
-          title: 'Sign In Failed',
-          message: e.toString(),
-          contentType: ContentType.failure,
-        );
+        setState(() => _localError = 'Could not start sign-in. Try again.');
+      }
+    } finally {
+      if (mounted) setState(() => _preparing = false);
+    }
+  }
+
+  String? _validateEmail(String? value) {
+    final email = value?.trim() ?? '';
+    final parts = email.split('@');
+    if (parts.length != 2 ||
+        parts.first.isEmpty ||
+        parts.last.toLowerCase() != _domain.toLowerCase() ||
+        RegExp(r'\s').hasMatch(email)) {
+      return 'Enter your faculty email at $_domain.';
+    }
+    return null;
+  }
+
+  void _onAuthState(BuildContext context, AuthState state) {
+    _retryTimer?.cancel();
+    if (state is AuthAuthenticated) {
+      context.goNamed('home');
+      return;
+    }
+    if (state is AuthError && state.retryAt != null) {
+      final remaining = state.retryAt!.difference(DateTime.now());
+      if (remaining > Duration.zero) {
+        _retryTimer = Timer(remaining, () {
+          if (mounted) setState(() {});
+        });
       }
     }
   }
 
   @override
   Widget build(BuildContext context) {
-    final shad = ShadTheme.of(context);
-
-    return GestureDetector(
-      onTap: () => FocusScope.of(context).unfocus(),
-      child: Scaffold(
-        backgroundColor: shad.colorScheme.background,
-        resizeToAvoidBottomInset: true,
-        body: BlocConsumer<AuthBloc, AuthState>(
-          listener: (context, state) {
-            if (state is AuthAuthenticated) {
-              AnimatedSnackBar.show(
-                context: context,
-                title: 'Welcome Back!',
-                message: 'Successfully signed in.',
-                contentType: ContentType.success,
-              );
-
-              Future.delayed(const Duration(milliseconds: 500), () {
-                if (mounted) context.goNamed('home');
-              });
-            } else if (state is AuthError) {
-              AnimatedSnackBar.show(
-                context: context,
-                title: 'Authentication Error',
-                message: state.message,
-                contentType: ContentType.failure,
-              );
-            }
-          },
-          builder: (context, state) {
-            final isLoading = state is AuthLoading;
-
-            return SafeArea(
-              top: false,
-              child: Stack(
-                children: [
-                  Positioned(
-                    top: 0,
-                    left: 0,
-                    child: Opacity(
-                      opacity: 0.4,
-                      child: Lottie.asset(
-                        'assets/lottie/auth.json',
-                        width: 500,
-                        height: 500,
-                        fit: BoxFit.cover,
+    final palette = StitchPalette.of(context);
+    final bodyColor = palette[StitchColor.onSurfaceVariant];
+    return BlocConsumer<AuthBloc, AuthState>(
+      listener: _onAuthState,
+      builder: (context, state) {
+        final busy = _preparing || state is AuthLoading;
+        final retryLocked =
+            state is AuthError &&
+            (state.retryAt?.isAfter(DateTime.now()) ?? false);
+        final error =
+            _localError ?? (state is AuthError ? state.message : null);
+        return AuthLayout(
+          body: Column(
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              AuthBackBar(onBack: () => context.go('/')),
+              const SizedBox(height: StitchSpace.xl),
+              Text('Welcome back', style: StitchText.headlineLg),
+              const SizedBox(height: StitchSpace.xs),
+              Text(
+                'Sign in with your verified MRIIRS faculty email and password.',
+                style: StitchText.bodyMd.copyWith(color: bodyColor),
+              ),
+              const SizedBox(height: StitchSpace.xl),
+              Form(
+                key: _formKey,
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.stretch,
+                  children: [
+                    AppInput(
+                      label: 'Faculty email',
+                      hint: 'name@$_domain',
+                      icon: Icons.mail_outline_rounded,
+                      controller: _email,
+                      keyboardType: TextInputType.emailAddress,
+                      validator: _validateEmail,
+                    ),
+                    const SizedBox(height: StitchSpace.sm),
+                    AppInput(
+                      label: 'Password',
+                      icon: Icons.lock_outline_rounded,
+                      controller: _password,
+                      obscureText: !_showPassword,
+                      validator: (value) => value?.isNotEmpty ?? false
+                          ? null
+                          : 'Password is required',
+                      labelAction: TextButton(
+                        onPressed: busy
+                            ? null
+                            : () => context.pushNamed('accountRecovery'),
+                        child: Text(
+                          'Forgot password?',
+                          style: StitchText.labelMd,
+                        ),
+                      ),
+                      trailing: IconButton(
+                        tooltip: _showPassword
+                            ? 'Hide password'
+                            : 'Show password',
+                        onPressed: () =>
+                            setState(() => _showPassword = !_showPassword),
+                        icon: Icon(
+                          _showPassword
+                              ? Icons.visibility_off_rounded
+                              : Icons.visibility_rounded,
+                        ),
                       ),
                     ),
-                  ),
-                  SingleChildScrollView(
-                    padding: const EdgeInsets.symmetric(horizontal: 16),
-                    child: Column(
-                      children: [
-                        SizedBox(
-                          height: MediaQuery.of(context).size.height * 0.15,
-                        ),
-                        Text(
-                          'MRIDE',
-                          style: shad.textTheme.h1Large.copyWith(
-                            color: shad.colorScheme.foreground,
-                            shadows: [
-                              Shadow(
-                                color: Colors.black.withOpacity(0.3),
-                                blurRadius: 6,
-                                offset: const Offset(1, 2),
-                              ),
-                            ],
+                    if (error != null) ...[
+                      const SizedBox(height: StitchSpace.md),
+                      Semantics(
+                        liveRegion: true,
+                        child: Text(
+                          error,
+                          style: StitchText.bodyMd.copyWith(
+                            color: palette[StitchColor.error],
                           ),
                         ),
-                        const SizedBox(height: 30),
-                        Form(
-                          key: _formKey,
-                          child: Column(
-                            crossAxisAlignment: CrossAxisAlignment.center,
-                            children: [
-                              Text(
-                                'Welcome back',
-                                textScaleFactor: 0.75,
-                                style: shad.textTheme.h1,
-                                textAlign: TextAlign.center,
-                              ),
-                              const SizedBox(height: 2),
-                              Text(
-                                'Sign in to your account to continue',
-                                style: shad.textTheme.p.copyWith(
-                                  color: shad.colorScheme.accentForeground,
-                                ),
-                                textAlign: TextAlign.center,
-                              ),
-                              const SizedBox(height: 24),
-                              CustomTextFormField(
-                                label: 'Faculty email',
-                                hint: 'name@$_instituteDomain',
-                                controller: _emailController,
-                                keyboardType: TextInputType.emailAddress,
-                                validator: (value) {
-                                  final email = value?.trim() ?? '';
-                                  final parts = email.split('@');
-                                  if (parts.length != 2 ||
-                                      parts.first.isEmpty ||
-                                      parts.last.toLowerCase() !=
-                                          _instituteDomain.toLowerCase() ||
-                                      RegExp(r'\s').hasMatch(email)) {
-                                    return 'Enter your faculty email at $_instituteDomain.';
-                                  }
-                                  return null;
-                                },
-                              ),
-                              const SizedBox(height: 18),
-                              CustomTextFormField(
-                                label: 'Password',
-                                hint: 'Enter your password',
-                                controller: _passwordController,
-                                obscureText: !_isPasswordVisible,
-                                suffixIcon: IconButton(
-                                  onPressed: () => setState(
-                                    () => _isPasswordVisible =
-                                        !_isPasswordVisible,
-                                  ),
-                                  icon: Icon(
-                                    _isPasswordVisible
-                                        ? Icons.visibility_off
-                                        : Icons.visibility,
-                                    size: 16,
-                                  ),
-                                ),
-                                validator: (value) {
-                                  if (value?.isEmpty == true) {
-                                    return 'Password is required';
-                                  }
-                                  return null;
-                                },
-                              ),
-                              const SizedBox(height: 16),
-                              ShadButton(
-                                width: double.infinity,
-                                onPressed: isLoading ? null : _handleSignIn,
-                                child: isLoading
-                                    ? const SizedBox(
-                                        width: 20,
-                                        height: 20,
-                                        child: CircularProgressIndicator(
-                                          strokeWidth: 2,
-                                        ),
-                                      )
-                                    : const Text(
-                                        'Sign In',
-                                        style: TextStyle(
-                                          fontSize: 16,
-                                          fontWeight: FontWeight.w600,
-                                        ),
-                                      ),
-                              ),
-                              AppButton(
-                                label: 'Forgot password?',
-                                onPressed: isLoading
-                                    ? null
-                                    : () =>
-                                          context.pushNamed('accountRecovery'),
-                                secondary: true,
-                              ),
-                              const SizedBox(height: 12),
-                              Wrap(
-                                alignment: WrapAlignment.center,
-                                children: [
-                                  const Text('Don\'t have an account? '),
-                                  GestureDetector(
-                                    onTap: () => context.goNamed('signUp'),
-                                    child: Text(
-                                      'Sign up',
-                                      style: TextStyle(
-                                        color: shad.colorScheme.primary,
-                                        fontWeight: FontWeight.w600,
-                                      ),
-                                    ),
-                                  ),
-                                ],
-                              ),
-                              const SizedBox(height: 20),
-                            ],
-                          ),
-                        ),
-                      ],
-                    ),
-                  ),
-                ],
+                      ),
+                    ],
+                    const SizedBox(height: StitchSpace.xl),
+                    if (busy)
+                      const SkeletonBox(
+                        height: StitchSpace.touchTarget,
+                        semanticLabel: 'Signing in',
+                      )
+                    else
+                      AppButton(
+                        label: 'Sign in',
+                        onPressed: retryLocked ? null : _submit,
+                      ),
+                  ],
+                ),
               ),
-            );
-          },
-        ),
-      ),
+            ],
+          ),
+          footer: Wrap(
+            alignment: WrapAlignment.center,
+            crossAxisAlignment: WrapCrossAlignment.center,
+            children: [
+              Text(
+                'New to MRIDE?',
+                style: StitchText.bodyMd.copyWith(color: bodyColor),
+              ),
+              TextButton(
+                onPressed: busy ? null : () => context.pushNamed('signUp'),
+                child: Text(
+                  'Verify faculty account',
+                  style: StitchText.labelLg,
+                ),
+              ),
+            ],
+          ),
+        );
+      },
     );
   }
 }

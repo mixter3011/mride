@@ -39,8 +39,8 @@ void main() {
       find.byType(EditableText).first,
       'guest@example.org',
     );
-    await tester.ensureVisible(find.text('Sign In'));
-    await tester.tap(find.text('Sign In'));
+    await tester.ensureVisible(find.text('Sign in'));
+    await tester.tap(find.text('Sign in'));
     await tester.pump();
     expect(
       find.text('Enter your faculty email at mriu.edu.in.'),

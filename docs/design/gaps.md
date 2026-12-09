@@ -100,4 +100,5 @@ Additional **HIDE/FIX** items from the export review:
 - Stitch shows OTP error with colour + icon + text (good); keep all status information non-colour-only.
 - The formatter uses elapsed minutes/hours for the first 24 hours, even across local midnight. It uses Yesterday for the previous local calendar date after that period.
 - Dark mode: use the explicit dark palette and per-component `dark:` classes. The export includes one screenshot per screen and no dedicated dark references. Reuse light layout and typography. Assume dark variants for inferred controls and verify contrast and maps in F01/F15. The current app selects light mode.
+- F04a uses a locally generated illustration of an unlabelled campus gate, two supported trust cards, and the Stitch footer. Sign-in omits the unsupported phone OTP action.
 - Home car markers and their pulse are absent from the exports; follow `docs/design-spec.md`.
