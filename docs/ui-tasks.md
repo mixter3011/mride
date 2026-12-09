@@ -42,6 +42,18 @@ Live trip tracking · Google photo import · Google login.
 - F14: Confirm driver-verification rollout and supply a caller-facing per-document status schema (masked number, expiry and rejection reason as permitted). Current status is aggregate. Confirm whether DOB or holder name will be accepted.
 - Contract snapshot: `docs/backend/contract-changes.md` is absent. The F00 checks use `openapi.yaml`. Refresh the changelog with the next contract sync.
 
+## Operator answers (authoritative; supersede the questions above)
+- Baseline: committed on branch `frontend-redesign`, tag `baseline-pre-redesign`. The F02/F03/F04 blockers about an uncommitted baseline are resolved: reset those rows to [ ].
+- [F04] Terms/Privacy URLs: config constants (`termsUrl`, `privacyUrl`, env-backed), placeholder dev values, flagged TODO before release. OTP errors: generic copy ("That code did not work. Check the latest email or request a new code.") plus 429 lock handling; no wrong/expired/locked distinction until the backend adds codes. Phone: the backend still requires `phone` until task T23; until then keep a "Mobile number" field on sign-up (deviation from Stitch, log it in docs/design/gaps.md), remove after T23; never send fake or empty phone values. Password rules: show only what the server enforces (minimum length per the contract); add uppercase/number rules after T23.
+- [F06/F07/F08/F09] Maps: the existing key and `GoogleMapsLocationService` path are authoritative; do not create or change keys.
+- [F08/F09/F16] The subscription and ride-operation contract is being completed in backend task T22. Until docs/backend is refreshed, derive current behaviour from the existing `RideService` and `SubscriptionService` and mark anything unverified.
+- [F11/F12] Hide group receipts and server-side dismissal.
+- [F13] Hide account deletion, notification preferences, multiple vehicles and unsupported vehicle settings until the contract lists them.
+- [F14] Stays blocked until T22 documents the per-document driver status schema.
+- First session: replace or delete the failing default `test/widget_test.dart` counter test so `flutter test` is green.
+
+
+
 ## Handoff notes (newest first; one entry per session)
 
 ### 2026-12-09 — F04 — recovery checkpointed, signup and OTP blocked
