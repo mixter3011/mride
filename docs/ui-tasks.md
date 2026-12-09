@@ -1,0 +1,58 @@
+# docs/ui-tasks.md — MRIDE Flutter task list (living document)
+
+Status: `[ ]` todo · `[~]` partial · `[x]` done · `[!]` blocked · `[-]` on hold
+The user adds tasks at the bottom of the table. The agent updates statuses and the sections below. Each UI task builds the screen to match its Stitch reference in `docs/design/` (see `docs/design/screen-map.md`).
+
+## Tasks
+
+| ID | Task | Status | Needs backend | Acceptance criteria |
+|----|------|--------|---------------|---------------------|
+| F00 | Recon + verification: write `docs/frontend-architecture.md` (<= 20 lines); correct the Stack section of AGENTS.md; VERIFY and extend the pre-seeded `docs/design/gaps.md` and `docs/design/screen-map.md` against `docs/backend/openapi.yaml` (fill endpoints and routes, confirm the section C contract checks, add anything missed); write `docs/design/token-map.md` from the `tailwind-config` block (colour roles light + dark, radii, spacing, type scale, motion -> `shad_theme.dart`); record the analyze/test baseline | [x] | - | Files exist and are accurate; no app code changed; every DECIDE item is listed for the operator; unknowns listed |
+| F01 | Design foundation from Stitch: implement tokens (light + dark) from `token-map.md`, bundle Plus Jakarta Sans / Instrument Sans / Source Code Pro, shared components matching Stitch (`AppAvatar` with initials fallback, `StatusChip`, `EmptyState`, `ErrorState`, `SkeletonBox`, buttons, inputs with leading icon, ride card, notification tile, segmented control, bottom nav), and the time formatter in `lib/core/utils` | [ ] | - | Theme values match the tailwind tokens; components render in both themes; formatter tests ("12m", "5h", "Yesterday", "Oct 28", "Oct 28, 2025", never weeks) |
+| F02 | Session layer: DioClient interceptor with rotation header, serialized refresh, `token_expired` retry-once, `token_invalid` sign-out, secure token storage, session restore via `GET /me`, WebSocket reconnect on close 4401 | [ ] | T04 (done) | Mocked-Dio tests: concurrent 401s trigger one refresh; no replay loop; app start restores a valid session; the handoff states whether the login-persistence failure was frontend, backend or both |
+| F03 | App shell: navigation pattern per Stitch (default bottom nav: Home, Rides, Chats, Profile), notification bell with unread badge, route structure, deep-link target stub | [ ] | - | Matches the Stitch shell in both themes; old drawer removed; route tests |
+| F04 | Auth screens per Stitch: landing, sign in (email + password only, no phone OTP), sign up (domain hint from config, password rules matching the backend policy, Terms/Privacy consent), OTP screen (6 boxes, resend countdown from Retry-After, wrong/expired/locked states), forgot/reset as a linear two-step flow that includes the code field, error mapping | [ ] | T06a (done); T06c-T06e for the final OTP flow | Widget tests for validation, OTP states and error mapping; matches Stitch; no overlap of art and fields |
+| F05 | Avatar: optional photo step after OTP, change/remove on Profile, `AppAvatar` used app-wide | [ ] | T07b-T07d | Crop/compress under 2 MB; presigned upload per contract; null avatar shows initials |
+| F06 | Home map + rides per Stitch: Offer/Request control, single location card, nearby cards, map car markers (rotated by `heading_deg`, idle pulse, time chip), card<->marker sync, own rides pinned with role chip, route line for the selected ride (cached, never on pan) | [ ] | T02, T09 (done) | Joined ride shows in the nearby list; <= ~20 animated markers; route is requested once per origin/destination pair and cached; empty state has an action; cubit mapping tests |
+| F07 | Full-screen location search per Stitch: saved, recent, campus, choose-on-map, "Use current location", Places Autocomplete (New) with debounce, session tokens, stale-request cancel, local-first results, Google attribution when predictions are shown, loading/empty/error/offline states | [ ] | T10a (done); T10b, T10c | Keyboard never covers results; fast first paint; tests for debounce, cancel and out-of-order responses |
+| F08 | Create ride flow per Stitch: route preview (line, distance, duration), date/time, Repeat (days; creates a subscription via the existing flow), seats, price per seat entered by the driver (no fair-split badge), vehicle make/model + plate (no colour); handle `403 driver_not_verified` and `403 avatar_required` | [ ] | T10d, T13b | Validation, review step, success state, clear error cards; Repeat on creates a subscription with its chat room |
+| F09 | Ride detail per Stitch with all variants: not joined (Join + confirm), joined (Leave + confirm dialog), driver view (manage/cancel), full, completed, cancelled; route line, driver/passengers with avatars, masked plate from the API, "Verified driver" only when `verified` is true | [ ] | T13a (done), T13c | Inaccessible rides show a not-found state; no raw plate computed on the client; route cached |
+| F10 | Rides tab per Stitch: Created / Joined / History with cursor pagination and status filter | [ ] | T03, T05 (done) | History pages load; empty states have actions |
+| F11 | Chats per Stitch: list with ride context and unread badges; group thread (header with route, time and participant avatars; sender names on incoming bubbles; quick replies including "At pickup point"; sending/failed/retry; read-only banner for expired chats) | [ ] | T14d | Rows show route, date, role, status, counterpart avatar; expired chats read-only |
+| F12 | Notifications per Stitch: grouped Today/Earlier, typed icons, grouped chat messages, deep-link on tap, mark all read | [ ] | T14b, T14c | Never shows "57w ago"; tap opens the right screen |
+| F13 | Profile and Account settings per Stitch (tabs Vehicle | Edit profile | Notifications): single Edit mode, saved places as addresses, vehicle form, notification toggles from the API, theme switch, logout and logout-all; hide Colour/Department until supported | [ ] | T10d | No raw coordinates anywhere; changing the plate warns that re-verification is needed |
+| F14 | Driver verification flow per Stitch: stepper, per-document entry form (number, DOB for licence, holder name), capture/gallery, upload progress, status mapping (processing -> Submitted, needs_review -> Under review, approved, rejected with reason, expired); no raw numbers displayed; no review-time promises | [!] | T11b-T12e | Blocked until the backend tasks ship |
+| F15 | Polish: offline and permission-denied states, dark-mode QA, accessibility pass, empty-state copy, re-check every screen against Stitch | [ ] | - | Per-screen checklist in the handoff; deviations logged in gaps.md |
+| F16 | Subscriptions per design-spec (no Stitch yet): Profile -> Recurring rides list (offered / joined), detail (route, days, time, price per seat, subscribers), join/leave with confirm, dedicated subscription chat (thread pattern + "Repeats" chip, also listed in Chats); reuse and restyle the existing `features/subscriptions` code | [ ] | existing subscription endpoints | Existing behaviour preserved; screens use shared components and tokens; chat room opens from the subscription and from Chats |
+
+## Deferred (do not start)
+Live trip tracking · Google photo import · Google login.
+
+## Open questions / blockers
+<!-- Agent records the exact question here. -->
+- [Optional, operator to approve] Persist the route on the ride at creation (encoded polyline, distance, duration) so passengers read it from the ride instead of each calling the Routes API. Needs a backend task (T21). Until approved, the app computes and caches the route per origin/destination pair.
+
+- F04: Confirm signup phone UX (`phone` is currently required), any extra password rules, email OTP cooldown/attempt limits and distinct error mappings, and approved Terms and Privacy URLs.
+- F06/F07/F08/F09: Which Google Maps service restrictions apply to the mobile clients? Confirm the deployed configuration before routing or Places changes.
+- F08/F09/F16: Refresh the contract with subscription create/list/membership/management operations. What one-off ride detail, edit/cancel and passenger roster operations may drivers and passengers use before and after joining?
+- F11/F12: Are group chat receipts or server-side notification dismissal planned? Current contract supports caller mark-read. Hide receipts and dismissal until specified.
+- F13: Are account deletion, notification preferences (including reminder lead time), vehicle settings and multiple vehicles planned? Hide unsupported controls.
+- F14: Confirm driver-verification rollout and supply a caller-facing per-document status schema (masked number, expiry and rejection reason as permitted). Current status is aggregate. Confirm whether DOB or holder name will be accepted.
+- Contract snapshot: `docs/backend/contract-changes.md` is absent. The F00 checks use `openapi.yaml`. Refresh the changelog with the next contract sync.
+
+## Handoff notes (newest first; one entry per session)
+
+### 2026-12-09 — F00 — complete
+- Verified 18 Stitch pairs and their shared token block. Added the architecture and canonical design inventory, checked screen routes and backend contracts, and recorded outstanding decisions above and in `docs/design/gaps.md`.
+- Baseline on the existing working tree: `flutter analyze` exited 1 with 1 warning (unused `ridesJson` in `lib/core/services/ride.dart:218`), 25 infos and 0 errors. `flutter test` exited 1 with 0 passed and 1 failed. The existing counter smoke test expects a “0” widget that `MyApp` does not render (`test/widget_test.dart:19`).
+- Docs-only parity review. Simulator checklist waits for the first UI task. Proposed Flutter routes and Shad role mappings are documented for that implementation. Pre-existing app changes and staged files are outside F00.
+
+<!-- Format:
+### YYYY-MM-DD — F## — status
+- Done:
+- Files touched:
+- Parity deviations from Stitch:
+- Simulator checklist (steps the user should follow):
+- Next session should know:
+- Open questions:
+-->
