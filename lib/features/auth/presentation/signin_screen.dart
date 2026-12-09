@@ -5,7 +5,6 @@ import 'package:flutter/material.dart';
 import 'package:flutter_bloc/flutter_bloc.dart';
 import 'package:geolocator/geolocator.dart';
 import 'package:go_router/go_router.dart';
-import 'package:intl_phone_field/intl_phone_field.dart';
 import 'package:lottie/lottie.dart';
 import 'package:shadcn_ui/shadcn_ui.dart';
 import 'package:mride/features/auth/presentation/components/animated_snackbar.dart';
@@ -24,18 +23,20 @@ class SigninScreen extends StatefulWidget {
 }
 
 class _SigninScreenState extends State<SigninScreen> {
+  static const _instituteDomain = String.fromEnvironment(
+    'MRIDE_INSTITUTE_DOMAIN',
+    defaultValue: 'mriu.edu.in',
+  );
+
   final _formKey = GlobalKey<FormState>();
   final _emailController = TextEditingController();
   final _passwordController = TextEditingController();
-  final _phoneController = TextEditingController();
   bool _isPasswordVisible = false;
-  String _formattedPhoneNumber = '';
 
   @override
   void dispose() {
     _emailController.dispose();
     _passwordController.dispose();
-    _phoneController.dispose();
     super.dispose();
   }
 
@@ -83,10 +84,7 @@ class _SigninScreenState extends State<SigninScreen> {
     if (!formValid) return;
 
     final email = _emailController.text.trim();
-    final password = _passwordController.text.trim();
-    final phone = _formattedPhoneNumber.isNotEmpty
-        ? _formattedPhoneNumber
-        : '+91${_phoneController.text.trim()}';
+    final password = _passwordController.text;
 
     try {
       final deviceId = await _getDeviceId();
@@ -98,7 +96,6 @@ class _SigninScreenState extends State<SigninScreen> {
         SignInRequested(
           email: email,
           password: password,
-          phone: phone,
           getCurrentLocation: _getCurrentPosition,
           deviceId: deviceId,
           platform: platform,
@@ -209,18 +206,19 @@ class _SigninScreenState extends State<SigninScreen> {
                               ),
                               const SizedBox(height: 24),
                               CustomTextFormField(
-                                label: 'Email',
-                                hint: 'Enter your email',
+                                label: 'Faculty email',
+                                hint: 'name@$_instituteDomain',
                                 controller: _emailController,
                                 keyboardType: TextInputType.emailAddress,
                                 validator: (value) {
-                                  if (value?.isEmpty == true) {
-                                    return 'Email is required';
-                                  }
-                                  if (!RegExp(
-                                    r'^[\w-\.]+@([\w-]+\.)+[\w-]{2,4}$',
-                                  ).hasMatch(value!)) {
-                                    return 'Please enter a valid email';
+                                  final email = value?.trim() ?? '';
+                                  final parts = email.split('@');
+                                  if (parts.length != 2 ||
+                                      parts.first.isEmpty ||
+                                      parts.last.toLowerCase() !=
+                                          _instituteDomain.toLowerCase() ||
+                                      RegExp(r'\s').hasMatch(email)) {
+                                    return 'Enter your faculty email at $_instituteDomain.';
                                   }
                                   return null;
                                 },
@@ -251,26 +249,6 @@ class _SigninScreenState extends State<SigninScreen> {
                                 },
                               ),
                               const SizedBox(height: 16),
-                              SizedBox(
-                                height: 80,
-                                child: IntlPhoneField(
-                                  controller: _phoneController,
-                                  decoration: InputDecoration(
-                                    label: const Text('Phone Number'),
-                                    border: OutlineInputBorder(
-                                      borderRadius: BorderRadius.circular(8),
-                                    ),
-                                  ),
-                                  initialCountryCode: 'IN',
-                                  onChanged: (phone) {
-                                    setState(() {
-                                      _formattedPhoneNumber =
-                                          phone.completeNumber;
-                                    });
-                                  },
-                                ),
-                              ),
-                              const SizedBox(height: 12),
                               ShadButton(
                                 width: double.infinity,
                                 onPressed: isLoading ? null : _handleSignIn,
@@ -299,8 +277,8 @@ class _SigninScreenState extends State<SigninScreen> {
                                 secondary: true,
                               ),
                               const SizedBox(height: 12),
-                              Row(
-                                mainAxisAlignment: MainAxisAlignment.center,
+                              Wrap(
+                                alignment: WrapAlignment.center,
                                 children: [
                                   const Text('Don\'t have an account? '),
                                   GestureDetector(

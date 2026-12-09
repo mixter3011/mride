@@ -6,11 +6,7 @@ class SignInUseCase {
 
   SignInUseCase(this.repository);
 
-  Future<User> call({
-    required String email,
-    required String password,
-    required String phone,
-  }) {
-    return repository.signIn(email: email, password: password, phone: phone);
+  Future<User> call({required String email, required String password}) {
+    return repository.signIn(email: email, password: password);
   }
 }

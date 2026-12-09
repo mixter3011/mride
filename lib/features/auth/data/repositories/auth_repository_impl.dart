@@ -10,16 +10,8 @@ class AuthRepositoryImpl implements AuthRepository {
   AuthRepositoryImpl(this.remoteDataSource);
 
   @override
-  Future<User> signIn({
-    required String email,
-    required String password,
-    required String phone,
-  }) async {
-    final model = SignInRequestModel(
-      email: email,
-      password: password,
-      phone: phone,
-    );
+  Future<User> signIn({required String email, required String password}) async {
+    final model = SignInRequestModel(email: email, password: password);
 
     final response = await remoteDataSource.signIn(model);
 

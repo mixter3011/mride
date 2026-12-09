@@ -29,7 +29,6 @@ class AuthBloc extends Bloc<AuthEvent, AuthState> {
       final user = await repository.signIn(
         email: event.email,
         password: event.password,
-        phone: event.phone,
       );
 
       final position = await event.getCurrentLocation();

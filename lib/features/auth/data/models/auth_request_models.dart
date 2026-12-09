@@ -1,19 +1,10 @@
 class SignInRequestModel {
   final String email;
   final String password;
-  final String phone;
 
-  SignInRequestModel({
-    required this.email,
-    required this.password,
-    required this.phone,
-  });
+  SignInRequestModel({required this.email, required this.password});
 
-  Map<String, dynamic> toJson() => {
-    'email': email,
-    'password': password,
-    'phone': phone,
-  };
+  Map<String, dynamic> toJson() => {'email': email, 'password': password};
 }
 
 class SignUpRequestModel {

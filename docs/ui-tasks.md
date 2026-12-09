@@ -14,7 +14,8 @@ The user adds tasks at the bottom of the table. The agent updates statuses and t
 | F02b | Secure token storage and startup restore via GET /me | [x] | T04 | Migration and startup tests, full Flutter suite |
 | F02c | WebSocket reconnect on 4401 | [x] | T04 | Refresh once and reconnect with rotated access token |
 | F03 | App shell: navigation pattern per Stitch (default bottom nav: Home, Rides, Chats, Profile), notification bell with unread badge, route structure, deep-link target stub | [ ] | - | Matches the Stitch shell in both themes; old drawer removed; route tests |
-| F04 | Auth screens per Stitch: landing, sign in (email + password only, no phone OTP), sign up (domain hint from config, password rules matching the backend policy, Terms/Privacy consent), OTP screen (6 boxes, resend countdown from Retry-After, wrong/expired/locked states), forgot/reset as a linear two-step flow that includes the code field, error mapping | [ ] | T06a (done); T06c-T06e for the final OTP flow | Widget tests for validation, OTP states and error mapping; matches Stitch; no overlap of art and fields |
+| F04 | Auth screens per Stitch: landing, sign in (email + password only, no phone OTP), sign up (domain hint from config, password rules matching the backend policy, Terms/Privacy consent), OTP screen (6 boxes, resend countdown from Retry-After, wrong/expired/locked states), forgot/reset as a linear two-step flow that includes the code field, error mapping | [~] | T06a (done); T06c-T06e for the final OTP flow | Widget tests for validation, OTP states and error mapping; matches Stitch; no overlap of art and fields |
+| F04a | Email-only sign-in form and request payload | [x] | T06a | Only email and password are sent. Faculty email validation and recovery entry work |
 | F05 | Avatar: optional photo step after OTP, change/remove on Profile, `AppAvatar` used app-wide | [ ] | T07b-T07d | Crop/compress under 2 MB; presigned upload per contract; null avatar shows initials |
 | F06 | Home map + rides per Stitch: Offer/Request control, single location card, nearby cards, map car markers (rotated by `heading_deg`, idle pulse, time chip), card<->marker sync, own rides pinned with role chip, route line for the selected ride (cached, never on pan) | [ ] | T02, T09 (done) | Joined ride shows in the nearby list; <= ~20 animated markers; route is requested once per origin/destination pair and cached; empty state has an action; cubit mapping tests |
 | F07 | Full-screen location search per Stitch: saved, recent, campus, choose-on-map, "Use current location", Places Autocomplete (New) with debounce, session tokens, stale-request cancel, local-first results, Google attribution when predictions are shown, loading/empty/error/offline states | [ ] | T10a (done); T10b, T10c | Keyboard never covers results; fast first paint; tests for debounce, cancel and out-of-order responses |
@@ -55,6 +56,11 @@ Live trip tracking · Google photo import · Google login.
 
 
 ## Handoff notes (newest first; one entry per session)
+
+### 2026-12-10 — F04a — email-only sign-in complete
+- Removed phone from the sign-in form and request, retained the signup phone field, and added the configured faculty-domain hint and validation. Passwords are sent untrimmed.
+- Two targeted and all 20 full-suite tests passed. Analysis reported the existing unused-variable warning and 25 infos. Simulator: open Sign in on a narrow screen, check the email and password fields and Forgot password entry, then try a non-faculty address.
+- Remaining F04 work includes the Stitch visuals, landing, signup consent and password guidance, OTP handling and typed sign-in error feedback. F03 is open following the baseline reset.
 
 ### 2026-12-10 — F02c — WebSocket recovery complete
 - WebSocket close 4401 now uses the same refresh as Dio. Reconnect uses the rotated access token in the Authorization header, and an already-completed HTTP rotation is reused. Removed token and payload logging.

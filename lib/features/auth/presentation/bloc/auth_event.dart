@@ -11,7 +11,6 @@ abstract class AuthEvent extends Equatable {
 class SignInRequested extends AuthEvent {
   final String email;
   final String password;
-  final String phone;
   final Future<Position> Function() getCurrentLocation;
   final String deviceId;
   final String platform;
@@ -19,14 +18,13 @@ class SignInRequested extends AuthEvent {
   const SignInRequested({
     required this.email,
     required this.password,
-    required this.phone,
     required this.getCurrentLocation,
     required this.deviceId,
     required this.platform,
   });
 
   @override
-  List<Object?> get props => [email, password, phone, deviceId, platform];
+  List<Object?> get props => [email, password, deviceId, platform];
 }
 
 class SignUpRequested extends AuthEvent {
