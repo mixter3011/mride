@@ -19,6 +19,7 @@ import 'package:mride/features/notifications/data/datasources/notification_local
 import 'package:mride/features/notifications/data/repositories/notification_repository_impl.dart';
 import 'package:mride/features/notifications/domain/repositories/notification_repository.dart';
 import 'package:mride/features/notifications/presentation/bloc/notifications_cubit.dart';
+import 'package:mride/shared/navigation/notification_badge_cubit.dart';
 
 import 'package:mride/features/settings/data/repositories/settings_repository_impl.dart';
 import 'package:mride/features/settings/domain/repositories/settings_repository.dart';
@@ -93,6 +94,10 @@ Future<void> setupDependencies() async {
 
   getIt.registerFactory<NotificationsCubit>(
     () => NotificationsCubit(getIt<NotificationRepository>()),
+  );
+
+  getIt.registerLazySingleton<NotificationBadgeCubit>(
+    () => NotificationBadgeCubit(getIt<NotificationRepository>()),
   );
 
   getIt.registerFactory<SettingsCubit>(
