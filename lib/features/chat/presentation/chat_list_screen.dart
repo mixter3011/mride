@@ -1,12 +1,12 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_bloc/flutter_bloc.dart';
 import 'package:go_router/go_router.dart';
-import 'package:mride/features/home/presentation/bloc/home_cubit.dart';
-import 'package:mride/features/home/presentation/bloc/home_state.dart';
-import 'package:mride/shared/navigation/app_shell.dart';
-import 'package:mride/shared/themes/app_colors.dart';
-import 'package:intl/intl.dart';
+import 'package:mride/core/services/chat_service.dart';
+import 'package:mride/core/utils/time_formatter.dart';
 import 'package:mride/features/chat/presentation/bloc/chat_cubit.dart';
+import 'package:mride/shared/navigation/app_shell.dart';
+import 'package:mride/shared/themes/shad_theme.dart';
+import 'package:mride/shared/widgets/stitch_components.dart';
 
 enum ChatToggleState { active, expired }
 
@@ -20,491 +20,382 @@ class ChatToggleCubit extends Cubit<ChatToggleState> {
 }
 
 class ChatListScreen extends StatefulWidget {
-  final ChatToggleState? initialTab;
+  const ChatListScreen({super.key, this.initialTab, this.onOpenRoom});
 
-  const ChatListScreen({super.key, this.initialTab});
+  final ChatToggleState? initialTab;
+  final ValueChanged<UnifiedChatRoom>? onOpenRoom;
 
   @override
   State<ChatListScreen> createState() => _ChatListScreenState();
 }
 
 class _ChatListScreenState extends State<ChatListScreen> {
-  late ChatToggleCubit _chatToggleCubit;
+  late ChatToggleState _selectedTab;
 
   @override
   void initState() {
     super.initState();
-    _chatToggleCubit = ChatToggleCubit();
-
-    if (widget.initialTab != null) {
-      if (widget.initialTab == ChatToggleState.expired) {
-        _chatToggleCubit.switchToExpired();
-      } else {
-        _chatToggleCubit.switchToActive();
-      }
+    _selectedTab = widget.initialTab ?? ChatToggleState.active;
+    final cubit = context.read<ChatCubit>();
+    if (cubit.state is ChatInitial) {
+      cubit.loadChatRooms();
     }
-
-    final homeCubit = context.read<HomeCubit>();
-    if (homeCubit.state is! HomeLoaded) {
-      homeCubit.loadUserProfile();
-    }
-
-    context.read<ChatCubit>().loadChatRooms();
   }
 
-  @override
-  void dispose() {
-    _chatToggleCubit.close();
-    super.dispose();
-  }
-
-  String _formatTime(DateTime time) {
-    final now = DateTime.now();
-    final today = DateTime(now.year, now.month, now.day);
-    final yesterday = today.subtract(const Duration(days: 1));
-    final messageDate = DateTime(time.year, time.month, time.day);
-
-    final currentWeekStart = today.subtract(Duration(days: now.weekday - 1));
-
-    if (messageDate.isAtSameMomentAs(today)) {
-      return 'Today';
+  void _openRoom(UnifiedChatRoom room) {
+    if (widget.onOpenRoom != null) {
+      widget.onOpenRoom!(room);
+      return;
     }
-
-    if (messageDate.isAtSameMomentAs(yesterday)) {
-      return 'Yesterday';
+    if (room.isSubscription) {
+      context.push('/subscription-chat/${room.id}');
+    } else {
+      context.push('/chat/${room.id}', extra: _selectedTab);
     }
-
-    if (messageDate.isAfter(currentWeekStart) ||
-        messageDate.isAtSameMomentAs(currentWeekStart)) {
-      return DateFormat('EEEE').format(time);
-    }
-
-    return DateFormat('MMM dd').format(time);
-  }
-
-  Widget _buildChatListItem({
-    required String userName,
-    required String lastMessage,
-    required DateTime lastMessageTime,
-    required int unreadCount,
-    required bool isDriver,
-    required bool lastMessageRead,
-    bool isSubscription = false,
-    String? title,
-    required VoidCallback onTap,
-  }) {
-    final hasUnread = unreadCount > 0;
-
-    final displayName = isSubscription && title != null && title.isNotEmpty
-        ? title
-        : userName;
-
-    return ListTile(
-      contentPadding: const EdgeInsets.symmetric(horizontal: 16, vertical: 8),
-      leading: Stack(
-        children: [
-          CircleAvatar(
-            radius: 28,
-            backgroundColor: isSubscription
-                ? Colors.purple.shade100
-                : (isDriver ? Colors.purple.shade100 : Colors.blue.shade100),
-            child: isSubscription
-                ? Icon(Icons.repeat, color: Colors.purple.shade700, size: 24)
-                : Text(
-                    userName[0].toUpperCase(),
-                    style: TextStyle(
-                      color: isDriver
-                          ? Colors.purple.shade700
-                          : Colors.blue.shade700,
-                      fontSize: 20,
-                      fontWeight: FontWeight.w600,
-                    ),
-                  ),
-          ),
-          if (hasUnread)
-            Positioned(
-              right: 0,
-              top: 0,
-              child: Container(
-                width: 12,
-                height: 12,
-                decoration: BoxDecoration(
-                  color: Colors.blue,
-                  shape: BoxShape.circle,
-                  border: Border.all(color: Colors.white, width: 2),
-                ),
-              ),
-            ),
-        ],
-      ),
-      title: Row(
-        children: [
-          Expanded(
-            child: Text(
-              displayName,
-              style: TextStyle(
-                fontWeight: hasUnread ? FontWeight.w700 : FontWeight.w600,
-                fontSize: 16,
-              ),
-              overflow: TextOverflow.ellipsis,
-            ),
-          ),
-          if (isSubscription)
-            Container(
-              margin: const EdgeInsets.only(left: 4, right: 8),
-              padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 2),
-              decoration: BoxDecoration(
-                color: Colors.purple.shade100,
-                borderRadius: BorderRadius.circular(8),
-              ),
-              child: Text(
-                'SUB',
-                style: TextStyle(
-                  fontSize: 9,
-                  fontWeight: FontWeight.w700,
-                  color: Colors.purple.shade700,
-                ),
-              ),
-            ),
-          Text(
-            _formatTime(lastMessageTime),
-            style: TextStyle(
-              fontSize: 12,
-              color: hasUnread ? AppColors.blue600 : Colors.grey.shade500,
-              fontWeight: hasUnread ? FontWeight.w600 : FontWeight.normal,
-            ),
-          ),
-        ],
-      ),
-      subtitle: Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          const SizedBox(height: 4),
-          Row(
-            children: [
-              if (isDriver && !isSubscription)
-                Padding(
-                  padding: const EdgeInsets.only(right: 4),
-                  child: Icon(
-                    Icons.done_all,
-                    size: 16,
-                    color: lastMessageRead
-                        ? AppColors.blue600
-                        : Colors.grey.shade400,
-                  ),
-                ),
-              Expanded(
-                child: Text(
-                  lastMessage,
-                  style: TextStyle(
-                    fontSize: 14,
-                    color: hasUnread ? Colors.black87 : Colors.grey.shade600,
-                    fontWeight: hasUnread ? FontWeight.w500 : FontWeight.normal,
-                  ),
-                  maxLines: 1,
-                  overflow: TextOverflow.ellipsis,
-                ),
-              ),
-            ],
-          ),
-          const SizedBox(height: 4),
-        ],
-      ),
-      onTap: onTap,
-    );
   }
 
   @override
   Widget build(BuildContext context) {
+    final palette = StitchPalette.of(context);
+
     return Scaffold(
-      backgroundColor: const Color(0xFFF8F9FA),
-      body: MultiBlocListener(
-        listeners: [
-          BlocListener<HomeCubit, HomeState>(
-            listener: (context, state) {
-              if (state is HomeLoggedOut) {
-                context.go('/');
-              }
-            },
-          ),
-        ],
-        child: Stack(
+      backgroundColor: palette[StitchColor.background],
+      body: SafeArea(
+        bottom: false,
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.stretch,
           children: [
-            Container(
-              decoration: const BoxDecoration(
-                gradient: LinearGradient(
-                  begin: Alignment.topCenter,
-                  end: Alignment.bottomCenter,
-                  colors: [Color(0xFF2A2A4E), Color(0xFF1A1A2E)],
-                ),
+            Padding(
+              padding: const EdgeInsets.fromLTRB(
+                StitchSpace.lg,
+                StitchSpace.lg,
+                StitchSpace.lg,
+                StitchSpace.md,
               ),
-            ),
-            Container(
-              decoration: const BoxDecoration(color: Color(0xFFF8F9FA)),
-              child: BlocBuilder<ChatCubit, ChatState>(
-                builder: (context, chatState) {
-                  if (chatState is ChatRoomsLoading) {
-                    return const Center(child: CircularProgressIndicator());
-                  }
-
-                  if (chatState is ChatRoomsError) {
-                    return Center(
-                      child: Column(
-                        mainAxisAlignment: MainAxisAlignment.center,
-                        children: [
-                          Icon(
-                            Icons.error_outline,
-                            size: 64,
-                            color: Colors.red.shade300,
-                          ),
-                          const SizedBox(height: 16),
-                          Text(
-                            'Failed to load chats',
-                            style: TextStyle(
-                              fontSize: 18,
-                              color: Colors.grey.shade600,
-                              fontWeight: FontWeight.w500,
-                            ),
-                          ),
-                          const SizedBox(height: 8),
-                          Text(
-                            chatState.message,
-                            style: TextStyle(
-                              fontSize: 14,
-                              color: Colors.grey.shade500,
-                            ),
-                            textAlign: TextAlign.center,
-                          ),
-                          const SizedBox(height: 20),
-                          ElevatedButton.icon(
-                            onPressed: () {
-                              context.read<ChatCubit>().loadChatRooms();
-                            },
-                            icon: const Icon(Icons.refresh),
-                            label: const Text('Retry'),
-                            style: ElevatedButton.styleFrom(
-                              backgroundColor: AppColors.blue600,
-                              foregroundColor: Colors.white,
-                            ),
-                          ),
-                        ],
+              child: Row(
+                children: [
+                  Expanded(
+                    child: Text(
+                      'Chats',
+                      style: StitchText.headlineLg.copyWith(
+                        color: palette[StitchColor.onSurface],
                       ),
-                    );
-                  }
-
-                  if (chatState is ChatRoomsLoaded) {
-                    return BlocBuilder<ChatToggleCubit, ChatToggleState>(
-                      bloc: _chatToggleCubit,
-                      builder: (context, toggleState) {
-                        // Get the appropriate chat rooms based on active/expired tab
-                        final chatRooms = toggleState == ChatToggleState.active
-                            ? chatState.activeChatRooms
-                            : chatState.expiredChatRooms;
-
-                        if (chatRooms.isEmpty) {
-                          return Center(
-                            child: Column(
-                              mainAxisAlignment: MainAxisAlignment.center,
-                              children: [
-                                Icon(
-                                  Icons.chat_bubble_outline,
-                                  size: 80,
-                                  color: Colors.grey.shade300,
-                                ),
-                                const SizedBox(height: 24),
-                                Text(
-                                  toggleState == ChatToggleState.active
-                                      ? 'No active chats'
-                                      : 'No expired chats',
-                                  style: TextStyle(
-                                    fontSize: 20,
-                                    color: Colors.grey.shade600,
-                                    fontWeight: FontWeight.w600,
-                                  ),
-                                ),
-                                const SizedBox(height: 8),
-                                Text(
-                                  toggleState == ChatToggleState.active
-                                      ? 'Join a ride or subscription to start chatting'
-                                      : 'Expired chats will appear here',
-                                  style: TextStyle(
-                                    fontSize: 14,
-                                    color: Colors.grey.shade500,
-                                  ),
-                                ),
-                              ],
-                            ),
-                          );
-                        }
-
-                        return AnimatedSwitcher(
-                          duration: const Duration(milliseconds: 300),
-                          transitionBuilder:
-                              (Widget child, Animation<double> animation) {
-                                return FadeTransition(
-                                  opacity: animation,
-                                  child: SlideTransition(
-                                    position: Tween<Offset>(
-                                      begin: const Offset(0.1, 0),
-                                      end: Offset.zero,
-                                    ).animate(animation),
-                                    child: child,
-                                  ),
-                                );
-                              },
-                          child: RefreshIndicator(
-                            key: ValueKey(toggleState),
-                            onRefresh: () async {
-                              await context.read<ChatCubit>().loadChatRooms();
-                            },
-                            child: ListView.separated(
-                              padding: EdgeInsets.only(
-                                top: MediaQuery.of(context).padding.top + 130,
-                                bottom: 20,
-                              ),
-                              itemCount: chatRooms.length,
-                              separatorBuilder: (context, index) => Divider(
-                                height: 1,
-                                color: Colors.grey.shade200,
-                              ),
-                              itemBuilder: (context, index) {
-                                final chatRoom = chatRooms[index];
-
-                                return _buildChatListItem(
-                                  userName: chatRoom.otherUserName,
-                                  lastMessage: chatRoom.lastMessage,
-                                  lastMessageTime: chatRoom.lastMessageTime,
-                                  unreadCount: chatRoom.unreadCount,
-                                  isDriver: chatRoom.isDriver,
-                                  lastMessageRead: chatRoom.lastMessageRead,
-                                  isSubscription: chatRoom.isSubscription,
-                                  title: chatRoom.title,
-                                  onTap: () {
-                                    if (chatRoom.isSubscription) {
-                                      context.go(
-                                        '/subscription-chat/${chatRoom.id}',
-                                        extra: toggleState,
-                                      );
-                                    } else {
-                                      context.go(
-                                        '/chat/${chatRoom.id}',
-                                        extra: toggleState,
-                                      );
-                                    }
-                                  },
-                                );
-                              },
-                            ),
-                          ),
-                        );
-                      },
-                    );
-                  }
-                  return const Center(child: CircularProgressIndicator());
-                },
-              ),
-            ),
-            Positioned(
-              top: 0,
-              left: 0,
-              right: 0,
-              child: SafeArea(
-                child: Padding(
-                  padding: const EdgeInsets.fromLTRB(16, 0, 16, 0),
-                  child: Row(
-                    children: [
-                      const Text(
-                        'Chats',
-                        style: TextStyle(
-                          fontWeight: FontWeight.w600,
-                          fontSize: 20,
-                          color: Colors.black,
-                        ),
-                      ),
-                      const Spacer(),
-                      const NotificationBellButton(),
-                    ],
+                    ),
                   ),
-                ),
+                  const NotificationBellButton(),
+                ],
               ),
             ),
-            Positioned(
-              top: MediaQuery.of(context).padding.top + 60,
-              left: 0,
-              right: 0,
-              child: BlocBuilder<ChatToggleCubit, ChatToggleState>(
-                bloc: _chatToggleCubit,
-                builder: (context, toggleState) {
-                  return Container(
-                    margin: const EdgeInsets.symmetric(horizontal: 16),
-                    decoration: BoxDecoration(
-                      color: Colors.grey.shade200,
-                      borderRadius: BorderRadius.circular(12),
-                    ),
-                    child: Row(
-                      children: [
-                        Expanded(
-                          child: GestureDetector(
-                            onTap: () => _chatToggleCubit.switchToActive(),
-                            child: AnimatedContainer(
-                              duration: const Duration(milliseconds: 200),
-                              margin: const EdgeInsets.all(4),
-                              padding: const EdgeInsets.symmetric(vertical: 10),
-                              decoration: BoxDecoration(
-                                color: toggleState == ChatToggleState.active
-                                    ? AppColors.blue600
-                                    : Colors.transparent,
-                                borderRadius: BorderRadius.circular(10),
-                              ),
-                              child: Text(
-                                'Active',
-                                textAlign: TextAlign.center,
-                                style: TextStyle(
-                                  color: toggleState == ChatToggleState.active
-                                      ? Colors.white
-                                      : Colors.grey.shade700,
-                                  fontWeight: FontWeight.w600,
-                                  fontSize: 14,
-                                ),
-                              ),
-                            ),
-                          ),
+            BlocBuilder<ChatCubit, ChatState>(
+              builder: (context, state) {
+                final activeCount = state is ChatRoomsLoaded
+                    ? state.activeChatRooms.length
+                    : 0;
+                final activeLabel = activeCount > 0
+                    ? 'Active ($activeCount)'
+                    : 'Active';
+                return Padding(
+                  padding: const EdgeInsets.symmetric(
+                    horizontal: StitchSpace.lg,
+                  ),
+                  child: AppSegmentedControl<ChatToggleState>(
+                    options: {
+                      ChatToggleState.active: activeLabel,
+                      ChatToggleState.expired: 'Expired',
+                    },
+                    selected: _selectedTab,
+                    onSelected: (tab) => setState(() => _selectedTab = tab),
+                  ),
+                );
+              },
+            ),
+            const SizedBox(height: StitchSpace.md),
+            Expanded(
+              child: BlocBuilder<ChatCubit, ChatState>(
+                builder: (context, state) {
+                  if (state is ChatRoomsLoading || state is ChatInitial) {
+                    return const _ChatListSkeleton();
+                  }
+                  if (state is ChatRoomsError) {
+                    return _CenteredWrapper(
+                      child: ErrorState(
+                        title: 'Could not load chats',
+                        message: state.message,
+                        actionLabel: 'Try again',
+                        onRetry: () =>
+                            context.read<ChatCubit>().loadChatRooms(),
+                      ),
+                    );
+                  }
+                  if (state is ChatRoomsLoaded) {
+                    final rooms = _selectedTab == ChatToggleState.active
+                        ? state.activeChatRooms
+                        : state.expiredChatRooms;
+                    if (rooms.isEmpty) {
+                      return _CenteredWrapper(
+                        child: EmptyState(
+                          title: _selectedTab == ChatToggleState.active
+                              ? 'No active chats'
+                              : 'No expired chats',
+                          message: _selectedTab == ChatToggleState.active
+                              ? 'Join or offer a ride to start messaging co-travellers.'
+                              : 'Completed and expired ride chats appear here as read-only.',
+                          actionLabel: 'Find a ride',
+                          onAction: () => context.go(AppShellRoutes.home),
                         ),
-                        const SizedBox(width: 8),
-                        Expanded(
-                          child: GestureDetector(
-                            onTap: () => _chatToggleCubit.switchToExpired(),
-                            child: AnimatedContainer(
-                              duration: const Duration(milliseconds: 200),
-                              margin: const EdgeInsets.all(4),
-                              padding: const EdgeInsets.symmetric(vertical: 10),
-                              decoration: BoxDecoration(
-                                color: toggleState == ChatToggleState.expired
-                                    ? AppColors.blue600
-                                    : Colors.transparent,
-                                borderRadius: BorderRadius.circular(10),
-                              ),
-                              child: Text(
-                                'Expired',
-                                textAlign: TextAlign.center,
-                                style: TextStyle(
-                                  color: toggleState == ChatToggleState.expired
-                                      ? Colors.white
-                                      : Colors.grey.shade700,
-                                  fontWeight: FontWeight.w600,
-                                  fontSize: 14,
-                                ),
-                              ),
-                            ),
-                          ),
+                      );
+                    }
+
+                    return RefreshIndicator(
+                      onRefresh: () =>
+                          context.read<ChatCubit>().refreshChatRooms(),
+                      child: ListView.separated(
+                        padding: const EdgeInsets.fromLTRB(
+                          StitchSpace.lg,
+                          StitchSpace.xs,
+                          StitchSpace.lg,
+                          StitchSpace.xl,
                         ),
-                      ],
-                    ),
-                  );
+                        itemCount: rooms.length,
+                        separatorBuilder: (_, _) =>
+                            const SizedBox(height: StitchSpace.sm),
+                        itemBuilder: (context, index) => _ChatRoomTile(
+                          room: rooms[index],
+                          isExpiredTab: _selectedTab == ChatToggleState.expired,
+                          onTap: () => _openRoom(rooms[index]),
+                        ),
+                      ),
+                    );
+                  }
+                  return const SizedBox.shrink();
                 },
               ),
             ),
           ],
+        ),
+      ),
+    );
+  }
+}
+
+class _ChatRoomTile extends StatelessWidget {
+  const _ChatRoomTile({
+    required this.room,
+    required this.isExpiredTab,
+    required this.onTap,
+  });
+
+  final UnifiedChatRoom room;
+  final bool isExpiredTab;
+  final VoidCallback onTap;
+
+  @override
+  Widget build(BuildContext context) {
+    final palette = StitchPalette.of(context);
+    final hasUnread = room.unreadCount > 0;
+    final statusChip = _roomStatusChip(room, isExpiredTab: isExpiredTab);
+    final routeContext = _buildRouteContext(room);
+    final roleLabel = room.isDriver ? 'Driver' : 'Passenger';
+    final displayTitle = room.otherUserName.trim().isNotEmpty
+        ? room.otherUserName
+        : (room.title ?? '${room.fromLocation} → ${room.toLocation}');
+
+    return Semantics(
+      button: true,
+      label: hasUnread
+          ? '$displayTitle, ${room.unreadCount} unread messages'
+          : displayTitle,
+      child: Material(
+        color: palette.brightness == Brightness.light
+            ? palette[StitchColor.surfaceContainerLowest]
+            : palette[StitchColor.surfaceContainer],
+        shape: RoundedRectangleBorder(
+          borderRadius: StitchRadius.md,
+          side: BorderSide(
+            color: palette[StitchColor.outlineVariant].withValues(alpha: 0.6),
+          ),
+        ),
+        child: InkWell(
+          borderRadius: StitchRadius.md,
+          onTap: onTap,
+          child: Padding(
+            padding: const EdgeInsets.all(StitchSpace.md),
+            child: Row(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                AppAvatar(
+                  name: displayTitle,
+                  avatarUrl: room.otherUserAvatarUrl,
+                  size: StitchSpace.touchTarget,
+                ),
+                const SizedBox(width: StitchSpace.md),
+                Expanded(
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Row(
+                        children: [
+                          Expanded(
+                            child: Text(
+                              displayTitle,
+                              maxLines: 1,
+                              overflow: TextOverflow.ellipsis,
+                              style: StitchText.titleMd.copyWith(
+                                color: palette[StitchColor.onSurface],
+                              ),
+                            ),
+                          ),
+                          const SizedBox(width: StitchSpace.sm),
+                          Text(
+                            formatAppTime(room.lastMessageTime),
+                            style: StitchText.caption.copyWith(
+                              color: hasUnread
+                                  ? palette[StitchColor.primary]
+                                  : palette[StitchColor.onSurfaceVariant],
+                            ),
+                          ),
+                        ],
+                      ),
+                      const SizedBox(height: StitchSpace.xs),
+                      Wrap(
+                        spacing: StitchSpace.xs,
+                        runSpacing: StitchSpace.xs,
+                        crossAxisAlignment: WrapCrossAlignment.center,
+                        children: [
+                          statusChip,
+                          if (room.isSubscription)
+                            const StatusChip(
+                              label: 'Repeats',
+                              tone: StatusTone.primary,
+                              icon: Icons.repeat_rounded,
+                            ),
+                          StatusChip(
+                            label: roleLabel,
+                            tone: StatusTone.neutral,
+                          ),
+                        ],
+                      ),
+                      const SizedBox(height: StitchSpace.xs),
+                      Text(
+                        routeContext,
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                        style: StitchText.caption.copyWith(
+                          color: palette[StitchColor.onSurfaceVariant],
+                        ),
+                      ),
+                      const SizedBox(height: StitchSpace.xs),
+                      Row(
+                        children: [
+                          Expanded(
+                            child: Text(
+                              room.lastMessage.isNotEmpty
+                                  ? room.lastMessage
+                                  : 'No messages yet',
+                              maxLines: 1,
+                              overflow: TextOverflow.ellipsis,
+                              style: StitchText.bodyMd.copyWith(
+                                color: hasUnread
+                                    ? palette[StitchColor.onSurface]
+                                    : palette[StitchColor.onSurfaceVariant],
+                              ),
+                            ),
+                          ),
+                          if (hasUnread) ...[
+                            const SizedBox(width: StitchSpace.sm),
+                            Container(
+                              constraints: const BoxConstraints(
+                                minWidth: StitchSpace.icon,
+                                minHeight: StitchSpace.icon,
+                              ),
+                              padding: const EdgeInsets.symmetric(
+                                horizontal: StitchSpace.xs,
+                              ),
+                              decoration: BoxDecoration(
+                                color: palette[StitchColor.primary],
+                                borderRadius: StitchRadius.full,
+                              ),
+                              alignment: Alignment.center,
+                              child: Text(
+                                room.unreadCount > 99
+                                    ? '99+'
+                                    : '${room.unreadCount}',
+                                style: StitchText.labelMd.copyWith(
+                                  color: palette[StitchColor.onPrimary],
+                                ),
+                              ),
+                            ),
+                          ],
+                        ],
+                      ),
+                    ],
+                  ),
+                ),
+              ],
+            ),
+          ),
+        ),
+      ),
+    );
+  }
+}
+
+StatusChip _roomStatusChip(UnifiedChatRoom room, {required bool isExpiredTab}) {
+  if (isExpiredTab || room.isExpired) {
+    return const StatusChip(label: 'Ride ended', tone: StatusTone.neutral);
+  }
+  return switch (room.status.toLowerCase()) {
+    'started' || 'in_progress' => const StatusChip(
+      label: 'In progress',
+      tone: StatusTone.warning,
+    ),
+    _ => const StatusChip(label: 'Upcoming', tone: StatusTone.primary),
+  };
+}
+
+String _buildRouteContext(UnifiedChatRoom room) {
+  final route = '${room.fromLocation} → ${room.toLocation}';
+  if (room.departureDateTime != null) {
+    return '$route • ${formatAppTime(room.departureDateTime!)}';
+  }
+  if (room.departureTime.trim().isNotEmpty) {
+    return '$route • ${room.departureTime}';
+  }
+  return route;
+}
+
+class _ChatListSkeleton extends StatelessWidget {
+  const _ChatListSkeleton();
+
+  @override
+  Widget build(BuildContext context) {
+    return ListView.separated(
+      padding: const EdgeInsets.all(StitchSpace.lg),
+      itemCount: 4,
+      separatorBuilder: (_, _) => const SizedBox(height: StitchSpace.sm),
+      itemBuilder: (_, index) => SkeletonBox(
+        height: 104,
+        semanticLabel: index == 0 ? 'Loading chats' : null,
+      ),
+    );
+  }
+}
+
+class _CenteredWrapper extends StatelessWidget {
+  const _CenteredWrapper({required this.child});
+
+  final Widget child;
+
+  @override
+  Widget build(BuildContext context) {
+    return SingleChildScrollView(
+      padding: const EdgeInsets.all(StitchSpace.lg),
+      child: Center(
+        child: ConstrainedBox(
+          constraints: const BoxConstraints(
+            maxWidth: StitchSpace.authFormWidth,
+          ),
+          child: child,
         ),
       ),
     );

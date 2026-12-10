@@ -3,7 +3,10 @@ import 'package:mride/core/services/subscription.dart';
 import 'package:mride/injection.dart';
 
 class ChatService {
-  final DioClient _dioClient = getIt<DioClient>();
+  ChatService({DioClient? dioClient}) : _dioClient = dioClient;
+
+  DioClient? _dioClient;
+  DioClient get _client => _dioClient ??= getIt<DioClient>();
 
   Future<ChatHistoryResponse> getChatHistory(
     int rideId, {
@@ -11,7 +14,7 @@ class ChatService {
     int offset = 0,
   }) async {
     try {
-      final response = await _dioClient.get(
+      final response = await _client.get(
         '/ride/$rideId/chat/history',
         queryParameters: {'limit': limit, 'offset': offset},
       );
@@ -28,7 +31,7 @@ class ChatService {
 
   Future<ChatMessage> sendMessage(int rideId, String message) async {
     try {
-      final response = await _dioClient.post(
+      final response = await _client.post(
         '/ride/$rideId/chat/send',
         data: {'message': message},
       );
@@ -45,7 +48,7 @@ class ChatService {
 
   Future<int> getUnreadCount() async {
     try {
-      final response = await _dioClient.get('/chat/unread-count');
+      final response = await _client.get('/chat/unread-count');
 
       if (response.statusCode == 200) {
         return response.data['data']['unread_count'] ?? 0;
@@ -58,7 +61,7 @@ class ChatService {
 
   Future<List<int>> getRidesWithChats() async {
     try {
-      final response = await _dioClient.get('/chat/rides-with-chats');
+      final response = await _client.get('/chat/rides-with-chats');
 
       if (response.statusCode == 200) {
         final List<dynamic> rideIds = response.data['data']['ride_ids'] ?? [];
@@ -72,7 +75,7 @@ class ChatService {
 
   Future<ChatRoomsResponse> getActiveChats() async {
     try {
-      final response = await _dioClient.get('/chat/active');
+      final response = await _client.get('/chat/active');
 
       if (response.statusCode == 200) {
         return ChatRoomsResponse.fromJson(response.data['data']);
@@ -85,7 +88,7 @@ class ChatService {
 
   Future<ChatRoomsResponse> getExpiredChats() async {
     try {
-      final response = await _dioClient.get('/chat/expired');
+      final response = await _client.get('/chat/expired');
 
       if (response.statusCode == 200) {
         return ChatRoomsResponse.fromJson(response.data['data']);
@@ -98,7 +101,7 @@ class ChatService {
 
   Future<CanSendMessageResponse> canSendMessage(int rideId) async {
     try {
-      final response = await _dioClient.get('/ride/$rideId/chat/can-send');
+      final response = await _client.get('/ride/$rideId/chat/can-send');
 
       if (response.statusCode == 200) {
         return CanSendMessageResponse.fromJson(response.data['data']);
@@ -114,7 +117,7 @@ class ChatService {
 
   Future<bool> markChatAsRead(int rideId) async {
     try {
-      final response = await _dioClient.post('/ride/$rideId/chat/mark-read');
+      final response = await _client.post('/ride/$rideId/chat/mark-read');
       return response.statusCode == 200;
     } catch (e) {
       return false;
@@ -178,11 +181,16 @@ class ChatMessage {
 class ChatSender {
   final int id;
   final String fullName;
+  final String? avatarUrl;
 
-  ChatSender({required this.id, required this.fullName});
+  ChatSender({required this.id, required this.fullName, this.avatarUrl});
 
   factory ChatSender.fromJson(Map<String, dynamic> json) {
-    return ChatSender(id: json['id'], fullName: json['full_name']);
+    return ChatSender(
+      id: (json['id'] as num?)?.toInt() ?? 0,
+      fullName: (json['full_name'] as String?) ?? '',
+      avatarUrl: json['avatar_url'] as String?,
+    );
   }
 }
 
@@ -208,6 +216,7 @@ class ChatRoomInfo {
   final int rideId;
   final int otherUserId;
   final String otherUserName;
+  final String? otherUserAvatarUrl;
   final String lastMessage;
   final DateTime lastMessageTime;
   final bool lastMessageRead;
@@ -222,6 +231,7 @@ class ChatRoomInfo {
     required this.rideId,
     required this.otherUserId,
     required this.otherUserName,
+    this.otherUserAvatarUrl,
     required this.lastMessage,
     required this.lastMessageTime,
     required this.lastMessageRead,
@@ -242,6 +252,9 @@ class ChatRoomInfo {
           ? json['other_user_id']
           : int.parse(json['other_user_id'].toString()),
       otherUserName: json['other_user_name']?.toString() ?? '',
+      otherUserAvatarUrl:
+          json['other_user_avatar_url'] as String? ??
+          json['avatar_url'] as String?,
       lastMessage: json['last_message']?.toString() ?? '',
       lastMessageTime: DateTime.parse(json['last_message_time']).toLocal(),
       lastMessageRead: json['last_message_read'] ?? false,
@@ -278,6 +291,7 @@ class UnifiedChatRoom {
   final ChatType type;
   final int otherUserId;
   final String otherUserName;
+  final String? otherUserAvatarUrl;
   final String lastMessage;
   final DateTime lastMessageTime;
   final bool lastMessageRead;
@@ -296,6 +310,7 @@ class UnifiedChatRoom {
     required this.type,
     required this.otherUserId,
     required this.otherUserName,
+    this.otherUserAvatarUrl,
     required this.lastMessage,
     required this.lastMessageTime,
     required this.lastMessageRead,
@@ -315,6 +330,7 @@ class UnifiedChatRoom {
       type: ChatType.ride,
       otherUserId: chatRoom.otherUserId,
       otherUserName: chatRoom.otherUserName,
+      otherUserAvatarUrl: chatRoom.otherUserAvatarUrl,
       lastMessage: chatRoom.lastMessage,
       lastMessageTime: chatRoom.lastMessageTime,
       lastMessageRead: chatRoom.lastMessageRead,
