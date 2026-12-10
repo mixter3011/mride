@@ -13,7 +13,9 @@ import 'package:mride/features/home/presentation/components/nearby_rides_sheet.d
 import 'package:mride/features/home/presentation/components/ride_search_bar.dart';
 import 'package:mride/features/home/presentation/home_car_markers.dart';
 import 'package:mride/features/home/presentation/home_ride_items.dart';
+import 'package:mride/features/location_search/domain/place_item.dart';
 import 'package:mride/features/rides/presentation/components/ride_offer_form.dart';
+import 'package:mride/shared/router/app_router.dart';
 import 'package:mride/shared/themes/shad_theme.dart';
 import 'package:mride/shared/widgets/stitch_components.dart';
 
@@ -123,6 +125,49 @@ class _HomeScreenState extends State<HomeScreen> {
 
   void _handleTextSearch(String from, String to) {
     context.read<HomeCubit>().searchRidesByText(from, to);
+  }
+
+  Future<void> _openLocationSearch(
+    LocationField field,
+    HomeLoaded? loaded,
+  ) async {
+    final bar = _searchBarKey.currentState;
+    final pickupText = bar?.pickupText ?? loaded?.pickupLabel ?? '';
+    final destText = bar?.destinationText ?? '';
+
+    final result = await context.push<LocationSearchResult>(
+      AppRouter.locationSearch,
+      extra: LocationSearchArgs(
+        initialField: field,
+        initialPickup: pickupText.isEmpty
+            ? null
+            : PlaceItem(
+                label: pickupText,
+                address: pickupText,
+                latitude: loaded?.userLocation.latitude,
+                longitude: loaded?.userLocation.longitude,
+                source: PlaceSource.currentLocation,
+              ),
+        initialDestination: destText.isEmpty
+            ? null
+            : PlaceItem(
+                label: destText,
+                address: destText,
+                source: PlaceSource.recent,
+              ),
+        biasCenter: loaded?.userLocation,
+      ),
+    );
+    if (!mounted || result == null) return;
+
+    _searchBarKey.currentState?.setRouteText(
+      pickup: result.pickup.displayTitle,
+      destination: result.destination.displayTitle,
+    );
+    _handleTextSearch(
+      result.pickup.searchQueryText.split(',').first.trim(),
+      result.destination.searchQueryText.split(',').first.trim(),
+    );
   }
 
   Future<void> _confirmAndJoin(HomeRideItem item) async {
@@ -269,6 +314,8 @@ class _HomeScreenState extends State<HomeScreen> {
                                     initialPickup: loaded?.pickupLabel,
                                     onTextSearch: _handleTextSearch,
                                     onFieldsFilled: _handleFieldsFilled,
+                                    onOpenLocationSearch: (field) =>
+                                        _openLocationSearch(field, loaded),
                                   ),
                                 );
                               },

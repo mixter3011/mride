@@ -1,9 +1,15 @@
 import 'package:flutter/material.dart';
+import 'package:flutter_bloc/flutter_bloc.dart';
 import 'package:go_router/go_router.dart';
+import 'package:mride/core/services/location.dart';
 import 'package:mride/features/auth/auth_routes.dart';
 import 'package:mride/features/chat/chat_route.dart';
 import 'package:mride/features/history/history_routes.dart';
 import 'package:mride/features/home/home_routes.dart';
+import 'package:mride/features/location_search/data/places_repository.dart';
+import 'package:mride/features/location_search/domain/place_item.dart';
+import 'package:mride/features/location_search/presentation/bloc/location_search_cubit.dart';
+import 'package:mride/features/location_search/presentation/location_search_screen.dart';
 import 'package:mride/features/settings/settings_route.dart';
 import 'package:mride/features/splash/presentation/splash_screen.dart';
 import 'package:mride/features/subscriptions/subscription_route.dart';
@@ -23,6 +29,7 @@ class AppRouter {
   static const String settings = AppShellRoutes.settings;
   static const String notifications = AppShellRoutes.notifications;
   static const String subscriptions = AppShellRoutes.subscriptions;
+  static const String locationSearch = '/location-search';
 
   static final GoRouter router = createRouter();
 
@@ -123,6 +130,29 @@ class AppRouter {
         pushedRoute(notificationsRoute),
         ...subscriptionsRoutes.map(pushedRoute),
         ...chatDetailRoutes.map(pushedRoute),
+        GoRoute(
+          path: locationSearch,
+          name: 'location-search',
+          pageBuilder: (context, state) {
+            final args = state.extra is LocationSearchArgs
+                ? state.extra as LocationSearchArgs
+                : null;
+            final child = topLevelOverrides?[locationSearch] != null
+                ? topLevelOverrides![locationSearch]!(context, state)
+                : BlocProvider(
+                    create: (_) => LocationSearchCubit(
+                      getIt<PlacesRepository>(),
+                      locationService: getIt<GoogleMapsLocationService>(),
+                      initialArgs: args,
+                    ),
+                    child: LocationSearchScreen(
+                      initialArgs: args,
+                      locationService: getIt<GoogleMapsLocationService>(),
+                    ),
+                  );
+            return _buildPageWithTransition(context, state, child);
+          },
+        ),
         GoRoute(
           path: '/rides/:rideId',
           name: 'ride-detail',

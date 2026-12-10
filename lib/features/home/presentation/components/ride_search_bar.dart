@@ -1,18 +1,20 @@
 import 'package:flutter/material.dart';
 import 'package:mride/core/services/location.dart';
 import 'package:mride/core/services/location_cache.dart';
+import 'package:mride/features/location_search/domain/place_item.dart';
 import 'package:mride/shared/themes/shad_theme.dart';
 
 /// Single pickup/destination card shown over the Home map.
 ///
-/// Pickup can be prefilled (editable). Suggestions are inline for now; F07
-/// replaces them with a full-screen search page.
+/// Pickup can be prefilled (editable). When [onOpenLocationSearch] is provided,
+/// tapping either field opens the full-screen location search page.
 class RideSearchBar extends StatefulWidget {
   final Function(LocationSuggestion pickup, LocationSuggestion destination)?
   onSearch;
   final Function(String from, String to)? onTextSearch;
   final VoidCallback? onFieldsFilled;
   final String? initialPickup;
+  final ValueChanged<LocationField>? onOpenLocationSearch;
 
   const RideSearchBar({
     super.key,
@@ -20,6 +22,7 @@ class RideSearchBar extends StatefulWidget {
     this.onTextSearch,
     this.onFieldsFilled,
     this.initialPickup,
+    this.onOpenLocationSearch,
   });
 
   @override
@@ -166,6 +169,16 @@ class RideSearchBarState extends State<RideSearchBar> {
     }
   }
 
+  void setRouteText({required String pickup, required String destination}) {
+    setState(() {
+      _pickupController.text = pickup;
+      _destinationController.text = destination;
+      _pickupEdited = true;
+      _showPickupSuggestions = false;
+      _showDestinationSuggestions = false;
+    });
+  }
+
   void performSearch() {
     if (!hasValidLocations) return;
     final pickupMain = pickupText.split(',').first.trim();
@@ -219,11 +232,18 @@ class RideSearchBarState extends State<RideSearchBar> {
                         hint: 'Where are you starting?',
                         controller: _pickupController,
                         focusNode: _pickupFocus,
+                        readOnly: widget.onOpenLocationSearch != null,
                         onChanged: _onPickupChanged,
-                        onTap: () => setState(() {
-                          _showPickupSuggestions = true;
-                          _showDestinationSuggestions = false;
-                        }),
+                        onTap: () {
+                          if (widget.onOpenLocationSearch != null) {
+                            widget.onOpenLocationSearch!(LocationField.pickup);
+                            return;
+                          }
+                          setState(() {
+                            _showPickupSuggestions = true;
+                            _showDestinationSuggestions = false;
+                          });
+                        },
                       ),
                       Divider(
                         height: StitchSpace.divider,
@@ -238,11 +258,20 @@ class RideSearchBarState extends State<RideSearchBar> {
                         hint: 'Where to?',
                         controller: _destinationController,
                         focusNode: _destinationFocus,
+                        readOnly: widget.onOpenLocationSearch != null,
                         onChanged: _onDestinationChanged,
-                        onTap: () => setState(() {
-                          _showDestinationSuggestions = true;
-                          _showPickupSuggestions = false;
-                        }),
+                        onTap: () {
+                          if (widget.onOpenLocationSearch != null) {
+                            widget.onOpenLocationSearch!(
+                              LocationField.destination,
+                            );
+                            return;
+                          }
+                          setState(() {
+                            _showDestinationSuggestions = true;
+                            _showPickupSuggestions = false;
+                          });
+                        },
                       ),
                     ],
                   ),
@@ -296,6 +325,7 @@ class _FieldRow extends StatelessWidget {
     required this.hint,
     required this.controller,
     required this.focusNode,
+    this.readOnly = false,
     required this.onChanged,
     required this.onTap,
   });
@@ -306,6 +336,7 @@ class _FieldRow extends StatelessWidget {
   final String hint;
   final TextEditingController controller;
   final FocusNode focusNode;
+  final bool readOnly;
   final ValueChanged<String> onChanged;
   final VoidCallback onTap;
 
@@ -334,6 +365,7 @@ class _FieldRow extends StatelessWidget {
                   child: TextField(
                     controller: controller,
                     focusNode: focusNode,
+                    readOnly: readOnly,
                     onChanged: onChanged,
                     onTap: onTap,
                     maxLines: 1,

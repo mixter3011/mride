@@ -11,6 +11,8 @@ import 'package:mride/features/home/data/repositories/user_repository.dart';
 import 'package:mride/features/home/domain/repositories/user_repository.dart';
 import 'package:mride/features/home/presentation/bloc/home_cubit.dart';
 import 'package:mride/features/home/presentation/bloc/toggle_cubit.dart';
+import 'package:mride/features/location_search/data/places_repository.dart';
+import 'package:mride/features/location_search/presentation/bloc/location_search_cubit.dart';
 
 import 'package:mride/features/history/presentation/bloc/history_cubit.dart';
 import 'package:mride/features/history/presentation/bloc/history_toggle_cubit.dart';
@@ -90,6 +92,10 @@ Future<void> setupDependencies() async {
     () => SettingsRepositoryImpl(getIt<DioClient>()),
   );
 
+  getIt.registerLazySingleton<PlacesRepository>(
+    () => PlacesRepositoryImpl(getIt<DioClient>()),
+  );
+
   getIt.registerFactory<HomeCubit>(
     () => HomeCubit(
       getIt<UserRepository>(),
@@ -101,6 +107,13 @@ Future<void> setupDependencies() async {
   );
 
   getIt.registerFactory<ToggleCubit>(() => ToggleCubit());
+
+  getIt.registerFactory<LocationSearchCubit>(
+    () => LocationSearchCubit(
+      getIt<PlacesRepository>(),
+      locationService: getIt<GoogleMapsLocationService>(),
+    ),
+  );
 
   getIt.registerFactory<HistoryCubit>(() => HistoryCubit(getIt<RideService>()));
 
