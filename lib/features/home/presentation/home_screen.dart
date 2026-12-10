@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:flutter/material.dart';
 import 'package:flutter_bloc/flutter_bloc.dart';
 import 'package:go_router/go_router.dart';
@@ -9,6 +11,7 @@ import 'package:mride/features/home/presentation/components/greeting.dart';
 import 'package:mride/features/home/presentation/components/home_top_bar.dart';
 import 'package:mride/features/home/presentation/components/nearby_rides_sheet.dart';
 import 'package:mride/features/home/presentation/components/ride_search_bar.dart';
+import 'package:mride/features/home/presentation/home_car_markers.dart';
 import 'package:mride/features/home/presentation/home_ride_items.dart';
 import 'package:mride/features/rides/presentation/components/ride_offer_form.dart';
 import 'package:mride/shared/themes/shad_theme.dart';
@@ -24,7 +27,14 @@ class HomeScreen extends StatefulWidget {
 class _HomeScreenState extends State<HomeScreen> {
   final GlobalKey<RideSearchBarState> _searchBarKey =
       GlobalKey<RideSearchBarState>();
+  final HomeCarMarkerRenderer _markerRenderer = HomeCarMarkerRenderer();
+
   double _sheetExtent = 0.36;
+  Set<Marker> _carMarkers = const {};
+  List<CarMarkerSpec> _markerSpecs = const [];
+  String _lastMarkerSignature = '';
+  Timer? _pulseTimer;
+  int _pulseStep = 0;
 
   @override
   void initState() {
@@ -34,6 +44,77 @@ class _HomeScreenState extends State<HomeScreen> {
       homeCubit.loadUserProfile();
     }
     BlocProvider.of<ToggleCubit>(context).switchToRequest();
+  }
+
+  @override
+  void dispose() {
+    _pulseTimer?.cancel();
+    _markerRenderer.clearCache();
+    super.dispose();
+  }
+
+  void _syncPulseTimer({required bool shouldPulse}) {
+    if (!shouldPulse) {
+      _pulseTimer?.cancel();
+      _pulseTimer = null;
+      return;
+    }
+    _pulseTimer ??= Timer.periodic(const Duration(milliseconds: 700), (_) {
+      if (!mounted) return;
+      setState(() => _pulseStep = (_pulseStep + 1) % 4);
+    });
+  }
+
+  void _scheduleCarMarkerSync(
+    BuildContext context,
+    HomeLoaded? loaded,
+    List<HomeRideItem> items,
+  ) {
+    if (loaded == null) {
+      _syncPulseTimer(shouldPulse: false);
+      return;
+    }
+    final palette = StitchPalette.of(context);
+    final disableAnimations = MediaQuery.disableAnimationsOf(context);
+    final dpr = MediaQuery.devicePixelRatioOf(context);
+    final specs = buildCarMarkerSpecs(
+      items: items,
+      selectedRideId: loaded.selectedRideId,
+      animationsDisabled: disableAnimations,
+    );
+    final signature = [
+      palette.brightness.name,
+      loaded.selectedRideId,
+      disableAnimations,
+      for (final s in specs)
+        '${s.rideId}:${s.headingDeg.toStringAsFixed(1)}:${s.timeChipLabel}:${s.isOwn}:${s.isSelected}',
+    ].join('|');
+
+    _syncPulseTimer(
+      shouldPulse: !disableAnimations && specs.any((s) => s.isAnimated),
+    );
+
+    if (signature == _lastMarkerSignature) return;
+    _lastMarkerSignature = signature;
+    _markerSpecs = specs;
+
+    unawaited(
+      _markerRenderer
+          .buildMarkers(
+            specs: specs,
+            palette: palette,
+            pixelRatio: dpr,
+            onRideTap: (rideId) {
+              if (!mounted) return;
+              context.read<HomeCubit>().selectRide(rideId, panCamera: true);
+            },
+          )
+          .then((markers) {
+            if (mounted && _lastMarkerSignature == signature) {
+              setState(() => _carMarkers = markers);
+            }
+          }),
+    );
   }
 
   void _handleFieldsFilled() {
@@ -151,6 +232,11 @@ class _HomeScreenState extends State<HomeScreen> {
             }
 
             final loaded = state is HomeLoaded ? state : null;
+            final items = loaded == null
+                ? const <HomeRideItem>[]
+                : context.read<HomeCubit>().orderedItemsFor(loaded);
+            _scheduleCarMarkerSync(context, loaded, items);
+
             return NotificationListener<DraggableScrollableNotification>(
               onNotification: (n) {
                 if ((n.extent - _sheetExtent).abs() > 0.01) {
@@ -201,6 +287,7 @@ class _HomeScreenState extends State<HomeScreen> {
                           return _buildRequestOverlay(
                             context,
                             loaded,
+                            items,
                             constraints.maxHeight,
                           );
                         },
@@ -224,12 +311,21 @@ class _HomeScreenState extends State<HomeScreen> {
         child: const Center(child: CircularProgressIndicator()),
       );
     }
+
+    final mergedMarkers = <Marker>{...loaded.markers, ..._carMarkers};
+    final pulseCircles = buildIdlePulseCircles(
+      specs: _markerSpecs,
+      palette: palette,
+      pulseStep: _pulseStep,
+    );
+
     return GoogleMap(
       initialCameraPosition: CameraPosition(
         target: loaded.userLocation,
         zoom: 14.0,
       ),
-      markers: loaded.markers,
+      markers: mergedMarkers,
+      circles: pulseCircles,
       polylines: loaded.polylines,
       onMapCreated: (controller) =>
           context.read<HomeCubit>().setMapController(controller),
@@ -246,18 +342,10 @@ class _HomeScreenState extends State<HomeScreen> {
   Widget _buildRequestOverlay(
     BuildContext context,
     HomeLoaded? loaded,
+    List<HomeRideItem> items,
     double screenHeight,
   ) {
     final palette = StitchPalette.of(context);
-    final items = loaded == null
-        ? const <HomeRideItem>[]
-        : buildHomeRideItems(
-            nearby: loaded.nearbyRides,
-            mine: loaded.joinedRides,
-            currentUserId: loaded.currentUserId,
-            searchResults: loaded.searchResults,
-            isSearchMode: loaded.isSearchMode,
-          );
 
     return Stack(
       children: [
@@ -297,7 +385,8 @@ class _HomeScreenState extends State<HomeScreen> {
           isSearchMode: loaded?.isSearchMode ?? false,
           refreshFailed: loaded?.ridesRefreshFailed ?? false,
           selectedRideId: loaded?.selectedRideId,
-          onSelect: (item) => context.read<HomeCubit>().selectRide(item.id),
+          onSelect: (item) =>
+              context.read<HomeCubit>().selectRide(item.id, panCamera: true),
           onJoin: _confirmAndJoin,
           onDetails: (item) =>
               showHomeRideDetails(context, item.data, isJoined: item.isOwn),

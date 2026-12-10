@@ -9,6 +9,7 @@ import 'package:mride/features/home/domain/entities/user_entity.dart';
 import 'package:mride/features/home/domain/repositories/user_repository.dart';
 import 'package:mride/features/notifications/domain/repositories/notification_repository.dart';
 import 'package:mride/features/home/presentation/bloc/home_state.dart';
+import 'package:mride/features/home/presentation/home_ride_items.dart';
 import '../../../../core/services/maps_cache.dart';
 
 class HomeCubit extends Cubit<HomeState> {
@@ -214,15 +215,45 @@ class HomeCubit extends Cubit<HomeState> {
     return success;
   }
 
-  void selectRide(int? rideId) {
+  List<HomeRideItem> orderedItemsFor(HomeLoaded loaded) {
+    return buildHomeRideItems(
+      nearby: loaded.nearbyRides,
+      mine: loaded.joinedRides,
+      currentUserId: loaded.currentUserId,
+      searchResults: loaded.searchResults,
+      isSearchMode: loaded.isSearchMode,
+    );
+  }
+
+  RideData? findRideById(int rideId) {
+    final current = _loaded;
+    if (current == null) return null;
+    for (final item in orderedItemsFor(current)) {
+      if (item.id == rideId) return item.data;
+    }
+    return null;
+  }
+
+  void selectRide(int? rideId, {bool panCamera = true}) {
     final current = _loaded;
     if (current == null) return;
-    if (current.selectedRideId == rideId) return;
-    emit(
-      rideId == null
-          ? current.copyWith(clearSelectedRide: true)
-          : current.copyWith(selectedRideId: rideId),
-    );
+    if (current.selectedRideId != rideId) {
+      emit(
+        rideId == null
+            ? current.copyWith(clearSelectedRide: true)
+            : current.copyWith(selectedRideId: rideId),
+      );
+    }
+    if (panCamera && rideId != null) {
+      final rideData = findRideById(rideId);
+      if (rideData != null && _mapController != null) {
+        final target = LatLng(
+          rideData.ride.fromLatitude,
+          rideData.ride.fromLongitude,
+        );
+        _mapController!.animateCamera(CameraUpdate.newLatLngZoom(target, 14.5));
+      }
+    }
   }
 
   Future<List<RideData>> _fetchNearbyRides(

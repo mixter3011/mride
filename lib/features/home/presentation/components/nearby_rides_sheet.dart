@@ -4,7 +4,7 @@ import 'package:mride/shared/themes/shad_theme.dart';
 import 'package:mride/shared/widgets/stitch_components.dart';
 
 /// Draggable bottom sheet listing nearby rides (own rides pinned first).
-class NearbyRidesSheet extends StatelessWidget {
+class NearbyRidesSheet extends StatefulWidget {
   const NearbyRidesSheet({
     super.key,
     required this.items,
@@ -33,8 +33,49 @@ class NearbyRidesSheet extends StatelessWidget {
   final VoidCallback onClearSearch;
 
   @override
+  State<NearbyRidesSheet> createState() => _NearbyRidesSheetState();
+}
+
+class _NearbyRidesSheetState extends State<NearbyRidesSheet> {
+  final Map<int, GlobalKey> _cardKeys = {};
+
+  @override
+  void didUpdateWidget(covariant NearbyRidesSheet oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    final selectedId = widget.selectedRideId;
+    if (selectedId != null && selectedId != oldWidget.selectedRideId) {
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        if (!mounted) return;
+        final cardContext = _cardKeys[selectedId]?.currentContext;
+        if (cardContext != null) {
+          Scrollable.ensureVisible(
+            cardContext,
+            duration: StitchMotion.duration(context, StitchMotion.sheetSnap),
+            curve: StitchMotion.slideCurve,
+            alignment: 0.15,
+          );
+        }
+      });
+    }
+  }
+
+  GlobalKey _keyFor(int rideId) =>
+      _cardKeys.putIfAbsent(rideId, () => GlobalKey());
+
+  @override
   Widget build(BuildContext context) {
     final palette = StitchPalette.of(context);
+    final isLoading = widget.isLoading;
+    final isSearchMode = widget.isSearchMode;
+    final items = widget.items;
+    final refreshFailed = widget.refreshFailed;
+    final selectedRideId = widget.selectedRideId;
+    final onSelect = widget.onSelect;
+    final onJoin = widget.onJoin;
+    final onDetails = widget.onDetails;
+    final onOfferRide = widget.onOfferRide;
+    final onRetry = widget.onRetry;
+    final onClearSearch = widget.onClearSearch;
     final title = isLoading
         ? 'Finding rides'
         : isSearchMode
@@ -137,6 +178,7 @@ class NearbyRidesSheet extends StatelessWidget {
               else
                 for (final item in items) ...[
                   HomeRideCard(
+                    key: _keyFor(item.id),
                     item: item,
                     selected: item.id == selectedRideId,
                     onTap: () => onSelect(item),
