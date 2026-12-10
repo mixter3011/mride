@@ -1,16 +1,12 @@
 import 'package:flutter/material.dart';
-import 'components/phone_component.dart';
-import 'package:go_router/go_router.dart';
-import 'components/profile_component.dart';
-import 'components/location_component.dart';
-import 'components/password_component.dart';
 import 'package:flutter_bloc/flutter_bloc.dart';
-import 'package:mride/features/home/presentation/bloc/home_cubit.dart';
-import 'package:mride/features/home/presentation/bloc/home_state.dart';
+import 'package:go_router/go_router.dart';
+import 'package:mride/features/settings/domain/entities/user_entity.dart';
 import 'package:mride/features/settings/presentation/bloc/settings_cubit.dart';
 import 'package:mride/shared/navigation/app_shell.dart';
 import 'package:mride/shared/themes/shad_theme.dart';
 import 'package:mride/shared/widgets/stitch_components.dart';
+import 'package:shadcn_ui/shadcn_ui.dart';
 
 class SettingsScreen extends StatefulWidget {
   const SettingsScreen({super.key});
@@ -20,167 +16,393 @@ class SettingsScreen extends StatefulWidget {
 }
 
 class _SettingsScreenState extends State<SettingsScreen> {
+  final _profileFormKey = GlobalKey<FormState>();
+  final _phoneFormKey = GlobalKey<FormState>();
+  final _passwordFormKey = GlobalKey<FormState>();
+
+  final _nameController = TextEditingController();
+  final _emailController = TextEditingController();
+  final _phoneController = TextEditingController();
+  final _phoneCodeController = TextEditingController();
+  final _currentPasswordController = TextEditingController();
+  final _newPasswordController = TextEditingController();
+
+  bool _hydrated = false;
+  bool _awaitingPhoneCode = false;
+
   @override
   void initState() {
     super.initState();
-    BlocProvider.of<SettingsCubit>(context).loadUserProfile();
+    final cubit = context.read<SettingsCubit>();
+    if (cubit.state is SettingsLoading) {
+      cubit.loadUserProfile();
+    } else if (cubit.state is SettingsLoaded) {
+      _hydrate((cubit.state as SettingsLoaded).user);
+    }
+  }
+
+  void _hydrate(SettingsUserProfile user) {
+    if (_hydrated) return;
+    _hydrated = true;
+    _nameController.text = user.name;
+    _emailController.text = user.email;
+    _phoneController.text = user.phone ?? '';
+  }
+
+  @override
+  void dispose() {
+    _nameController.dispose();
+    _emailController.dispose();
+    _phoneController.dispose();
+    _phoneCodeController.dispose();
+    _currentPasswordController.dispose();
+    _newPasswordController.dispose();
+    super.dispose();
+  }
+
+  void _showSnack(BuildContext context, String message) {
+    ScaffoldMessenger.maybeOf(
+      context,
+    )?.showSnackBar(SnackBar(content: Text(message)));
   }
 
   @override
   Widget build(BuildContext context) {
     final palette = StitchPalette.of(context);
-    return BlocListener<HomeCubit, HomeState>(
+
+    return BlocListener<SettingsCubit, SettingsState>(
       listener: (context, state) {
-        if (state is HomeLoggedOut) {
-          context.go('/');
+        if (state is SettingsLoaded) {
+          _hydrate(state.user);
+        } else if (state is ProfileUpdateSuccess) {
+          _showSnack(context, 'Profile updated.');
+        } else if (state is PasswordUpdateSuccess) {
+          _currentPasswordController.clear();
+          _newPasswordController.clear();
+          _showSnack(context, 'Password updated.');
+        } else if (state is PhoneVerificationSent) {
+          setState(() => _awaitingPhoneCode = true);
+          _showSnack(context, state.message);
+        } else if (state is PhoneUpdateSuccess) {
+          setState(() => _awaitingPhoneCode = false);
+          _phoneCodeController.clear();
+          _showSnack(context, 'Mobile number updated.');
+        } else if (state is SettingsError) {
+          _showSnack(context, state.message);
         }
       },
       child: Scaffold(
         backgroundColor: palette[StitchColor.background],
-        body: Column(
-          children: [
-            SafeArea(
-              bottom: false,
-              child: Padding(
-                padding: const EdgeInsets.symmetric(
-                  horizontal: StitchSpace.lg,
-                  vertical: StitchSpace.sm,
+        body: SafeArea(
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              Padding(
+                padding: const EdgeInsets.fromLTRB(
+                  StitchSpace.lg,
+                  StitchSpace.lg,
+                  StitchSpace.lg,
+                  StitchSpace.md,
                 ),
                 child: Row(
                   children: [
+                    Material(
+                      color: palette.brightness == Brightness.light
+                          ? palette[StitchColor.surfaceContainerLowest]
+                          : palette[StitchColor.surfaceContainer],
+                      shape: CircleBorder(
+                        side: BorderSide(
+                          color: palette[StitchColor.outlineVariant],
+                        ),
+                      ),
+                      child: SizedBox(
+                        width: StitchSpace.touchTarget,
+                        height: StitchSpace.touchTarget,
+                        child: IconButton(
+                          tooltip: 'Back to profile',
+                          icon: Icon(
+                            Icons.arrow_back_rounded,
+                            size: StitchSpace.navIcon,
+                            color: palette[StitchColor.onSurface],
+                          ),
+                          onPressed: () {
+                            if (context.canPop()) {
+                              context.pop();
+                            } else {
+                              context.go(AppShellRoutes.profile);
+                            }
+                          },
+                        ),
+                      ),
+                    ),
+                    const SizedBox(width: StitchSpace.md),
                     Expanded(
                       child: Text(
-                        'Profile',
+                        'Account settings',
                         style: StitchText.headlineMd.copyWith(
                           color: palette[StitchColor.onSurface],
                         ),
                       ),
                     ),
-                    const NotificationBellButton(),
                   ],
                 ),
               ),
-            ),
-            Expanded(
-              child: BlocBuilder<SettingsCubit, SettingsState>(
-                builder: (context, state) {
-                  if (state is SettingsLoading) {
-                    return const Center(
-                      child: CircularProgressIndicator(
-                        valueColor: AlwaysStoppedAnimation<Color>(Colors.blue),
-                      ),
-                    );
-                  } else if (state is SettingsLoaded) {
-                    return RefreshIndicator(
-                      onRefresh: () async {
-                        await context.read<SettingsCubit>().loadUserProfile();
-                      },
-                      color: Colors.blue,
-                      child: ListView(
-                        padding: const EdgeInsets.all(16),
-                        children: [
-                          ProfileSection(user: state.user),
-                          const SizedBox(height: 16),
-                          const PasswordSection(),
-                          const SizedBox(height: 16),
-                          PhoneSection(user: state.user),
-                          const SizedBox(height: 16),
-                          LocationSection(user: state.user),
-                          const SizedBox(height: StitchSpace.lg),
-                          ListTile(
-                            shape: const RoundedRectangleBorder(
-                              borderRadius: StitchRadius.md,
-                            ),
-                            tileColor:
-                                palette[StitchColor.surfaceContainerLowest],
-                            leading: Icon(
-                              Icons.repeat_rounded,
-                              color: palette[StitchColor.primary],
-                            ),
-                            title: Text(
-                              'Recurring rides',
-                              style: StitchText.titleMd.copyWith(
-                                color: palette[StitchColor.onSurface],
-                              ),
-                            ),
-                            trailing: Icon(
-                              Icons.chevron_right_rounded,
-                              color: palette[StitchColor.onSurfaceVariant],
-                            ),
-                            onTap: () =>
-                                context.push(AppShellRoutes.subscriptions),
+              Expanded(
+                child: BlocBuilder<SettingsCubit, SettingsState>(
+                  builder: (context, state) {
+                    if (state is SettingsLoading && !_hydrated) {
+                      return ListView(
+                        padding: const EdgeInsets.all(StitchSpace.lg),
+                        children: const [
+                          SkeletonBox(
+                            height: 180,
+                            semanticLabel: 'Loading account settings',
                           ),
-                          const SizedBox(height: StitchSpace.md),
-                          AppButton(
-                            label: 'Log out',
-                            secondary: true,
-                            onPressed: () => context.read<HomeCubit>().logout(),
-                          ),
+                          SizedBox(height: StitchSpace.md),
+                          SkeletonBox(height: 140),
                         ],
+                      );
+                    }
+                    if (state is SettingsError && !_hydrated) {
+                      return Center(
+                        child: Padding(
+                          padding: const EdgeInsets.all(StitchSpace.lg),
+                          child: ConstrainedBox(
+                            constraints: const BoxConstraints(
+                              maxWidth: StitchSpace.authFormWidth,
+                            ),
+                            child: ErrorState(
+                              title: 'Could not load settings',
+                              message: state.message,
+                              actionLabel: 'Try again',
+                              onRetry: () => context
+                                  .read<SettingsCubit>()
+                                  .loadUserProfile(),
+                            ),
+                          ),
+                        ),
+                      );
+                    }
+
+                    return ListView(
+                      padding: const EdgeInsets.fromLTRB(
+                        StitchSpace.lg,
+                        StitchSpace.xs,
+                        StitchSpace.lg,
+                        StitchSpace.xl,
                       ),
+                      children: [
+                        ShadCard(
+                          padding: const EdgeInsets.all(StitchSpace.lg),
+                          child: Form(
+                            key: _profileFormKey,
+                            child: Column(
+                              crossAxisAlignment: CrossAxisAlignment.stretch,
+                              children: [
+                                Text(
+                                  'Edit profile',
+                                  style: StitchText.titleLg.copyWith(
+                                    color: palette[StitchColor.onSurface],
+                                  ),
+                                ),
+                                const SizedBox(height: StitchSpace.md),
+                                AppInput(
+                                  label: 'Full name',
+                                  icon: Icons.person_outline_rounded,
+                                  controller: _nameController,
+                                  validator: (value) {
+                                    if (value == null ||
+                                        value.trim().length < 2) {
+                                      return 'Enter your full name';
+                                    }
+                                    return null;
+                                  },
+                                ),
+                                const SizedBox(height: StitchSpace.md),
+                                AppInput(
+                                  label: 'Institute email',
+                                  icon: Icons.mail_outline_rounded,
+                                  controller: _emailController,
+                                  keyboardType: TextInputType.emailAddress,
+                                  validator: (value) {
+                                    final v = value?.trim() ?? '';
+                                    if (!v.contains('@')) {
+                                      return 'Enter a valid institute email';
+                                    }
+                                    return null;
+                                  },
+                                ),
+                                const SizedBox(height: StitchSpace.lg),
+                                AppButton(
+                                  label: 'Save profile',
+                                  onPressed: () {
+                                    if (_profileFormKey.currentState
+                                            ?.validate() ??
+                                        false) {
+                                      context
+                                          .read<SettingsCubit>()
+                                          .updateProfile(
+                                            name: _nameController.text.trim(),
+                                            email: _emailController.text.trim(),
+                                          );
+                                    }
+                                  },
+                                ),
+                              ],
+                            ),
+                          ),
+                        ),
+                        const SizedBox(height: StitchSpace.md),
+                        ShadCard(
+                          padding: const EdgeInsets.all(StitchSpace.lg),
+                          child: Form(
+                            key: _phoneFormKey,
+                            child: Column(
+                              crossAxisAlignment: CrossAxisAlignment.stretch,
+                              children: [
+                                Text(
+                                  'Mobile number',
+                                  style: StitchText.titleLg.copyWith(
+                                    color: palette[StitchColor.onSurface],
+                                  ),
+                                ),
+                                const SizedBox(height: StitchSpace.md),
+                                AppInput(
+                                  label: 'Mobile number',
+                                  icon: Icons.phone_outlined,
+                                  controller: _phoneController,
+                                  keyboardType: TextInputType.phone,
+                                  validator: (value) {
+                                    if (value == null ||
+                                        value.trim().length < 10) {
+                                      return 'Enter a valid mobile number';
+                                    }
+                                    return null;
+                                  },
+                                ),
+                                if (_awaitingPhoneCode) ...[
+                                  const SizedBox(height: StitchSpace.md),
+                                  AppInput(
+                                    label: 'Verification code',
+                                    icon: Icons.pin_outlined,
+                                    controller: _phoneCodeController,
+                                    keyboardType: TextInputType.number,
+                                    validator: (value) {
+                                      if (value == null ||
+                                          value.trim().isEmpty) {
+                                        return 'Enter the verification code';
+                                      }
+                                      return null;
+                                    },
+                                  ),
+                                ],
+                                const SizedBox(height: StitchSpace.lg),
+                                AppButton(
+                                  label: _awaitingPhoneCode
+                                      ? 'Confirm mobile number'
+                                      : 'Send verification code',
+                                  secondary: !_awaitingPhoneCode,
+                                  onPressed: () {
+                                    if (!(_phoneFormKey.currentState
+                                            ?.validate() ??
+                                        false)) {
+                                      return;
+                                    }
+                                    if (_awaitingPhoneCode) {
+                                      context
+                                          .read<SettingsCubit>()
+                                          .confirmPhoneUpdate(
+                                            newPhone: _phoneController.text
+                                                .trim(),
+                                            verificationCode:
+                                                _phoneCodeController.text
+                                                    .trim(),
+                                          );
+                                    } else {
+                                      context
+                                          .read<SettingsCubit>()
+                                          .requestPhoneUpdate(
+                                            newPhone: _phoneController.text
+                                                .trim(),
+                                          );
+                                    }
+                                  },
+                                ),
+                              ],
+                            ),
+                          ),
+                        ),
+                        const SizedBox(height: StitchSpace.md),
+                        ShadCard(
+                          padding: const EdgeInsets.all(StitchSpace.lg),
+                          child: Form(
+                            key: _passwordFormKey,
+                            child: Column(
+                              crossAxisAlignment: CrossAxisAlignment.stretch,
+                              children: [
+                                Text(
+                                  'Password',
+                                  style: StitchText.titleLg.copyWith(
+                                    color: palette[StitchColor.onSurface],
+                                  ),
+                                ),
+                                const SizedBox(height: StitchSpace.md),
+                                AppInput(
+                                  label: 'Current password',
+                                  icon: Icons.lock_outline_rounded,
+                                  controller: _currentPasswordController,
+                                  obscureText: true,
+                                  validator: (value) {
+                                    if (value == null || value.isEmpty) {
+                                      return 'Enter your current password';
+                                    }
+                                    return null;
+                                  },
+                                ),
+                                const SizedBox(height: StitchSpace.md),
+                                AppInput(
+                                  label: 'New password',
+                                  icon: Icons.lock_reset_rounded,
+                                  controller: _newPasswordController,
+                                  obscureText: true,
+                                  hint: 'At least 8 characters',
+                                  validator: (value) {
+                                    if (value == null || value.length < 8) {
+                                      return 'Use at least 8 characters';
+                                    }
+                                    return null;
+                                  },
+                                ),
+                                const SizedBox(height: StitchSpace.lg),
+                                AppButton(
+                                  label: 'Update password',
+                                  secondary: true,
+                                  onPressed: () {
+                                    if (_passwordFormKey.currentState
+                                            ?.validate() ??
+                                        false) {
+                                      context
+                                          .read<SettingsCubit>()
+                                          .updatePassword(
+                                            currentPassword:
+                                                _currentPasswordController.text,
+                                            newPassword:
+                                                _newPasswordController.text,
+                                          );
+                                    }
+                                  },
+                                ),
+                              ],
+                            ),
+                          ),
+                        ),
+                      ],
                     );
-                  } else if (state is SettingsError) {
-                    return Center(
-                      child: Column(
-                        mainAxisAlignment: MainAxisAlignment.center,
-                        children: [
-                          Container(
-                            padding: const EdgeInsets.all(24),
-                            decoration: BoxDecoration(
-                              color: Colors.red[50],
-                              shape: BoxShape.circle,
-                            ),
-                            child: Icon(
-                              Icons.error_outline,
-                              size: 48,
-                              color: Colors.red[400],
-                            ),
-                          ),
-                          const SizedBox(height: 24),
-                          Text(
-                            'Something went wrong',
-                            style: TextStyle(
-                              fontSize: 18,
-                              fontWeight: FontWeight.w500,
-                              color: Colors.grey[800],
-                            ),
-                          ),
-                          const SizedBox(height: 8),
-                          Text(
-                            state.message,
-                            style: TextStyle(
-                              fontSize: 14,
-                              color: Colors.grey[600],
-                            ),
-                            textAlign: TextAlign.center,
-                          ),
-                          const SizedBox(height: 24),
-                          ElevatedButton.icon(
-                            onPressed: () =>
-                                context.read<SettingsCubit>().loadUserProfile(),
-                            icon: const Icon(Icons.refresh),
-                            label: const Text('Try Again'),
-                            style: ElevatedButton.styleFrom(
-                              backgroundColor: Colors.blue,
-                              foregroundColor: Colors.white,
-                              padding: const EdgeInsets.symmetric(
-                                horizontal: 24,
-                                vertical: 12,
-                              ),
-                              shape: RoundedRectangleBorder(
-                                borderRadius: BorderRadius.circular(8),
-                              ),
-                            ),
-                          ),
-                        ],
-                      ),
-                    );
-                  }
-                  return const SizedBox.shrink();
-                },
+                  },
+                ),
               ),
-            ),
-          ],
+            ],
+          ),
         ),
       ),
     );

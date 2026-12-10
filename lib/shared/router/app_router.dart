@@ -42,6 +42,7 @@ class AppRouter {
     final chatDetailRoutes = chatRoutes
         .where((r) => r.path != chats)
         .toList(growable: false);
+    final profileRoute = settingsRoutes.firstWhere((r) => r.path == profile);
     final settingsRoute = settingsRoutes.firstWhere((r) => r.path == settings);
 
     GoRoute tabRoute({
@@ -113,16 +114,12 @@ class AppRouter {
             ),
             tabRoute(
               path: profile,
-              name: 'profile',
-              builder: settingsRoute.builder!,
-            ),
-            tabRoute(
-              path: settings,
-              name: settingsRoute.name ?? 'settings',
-              builder: settingsRoute.builder!,
+              name: profileRoute.name ?? 'profile',
+              builder: profileRoute.builder!,
             ),
           ],
         ),
+        pushedRoute(settingsRoute),
         pushedRoute(notificationsRoute),
         ...subscriptionsRoutes.map(pushedRoute),
         ...chatDetailRoutes.map(pushedRoute),

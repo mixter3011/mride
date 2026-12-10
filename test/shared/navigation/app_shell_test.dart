@@ -121,10 +121,10 @@ void main() {
       addTearDown(badgeCubit.close);
 
       final router = AppRouter.createRouter(
-        initialLocation: AppRouter.settings,
+        initialLocation: AppRouter.profile,
         badgeCubit: badgeCubit,
         shellOverrides: {
-          AppRouter.settings: (_, _) => const Scaffold(
+          AppRouter.profile: (_, _) => const Scaffold(
             body: Center(child: NotificationBellButton(elevated: true)),
           ),
         },
