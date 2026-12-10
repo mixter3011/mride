@@ -9,6 +9,7 @@ import 'package:flutter_dotenv/flutter_dotenv.dart';
 import 'package:google_sign_in/google_sign_in.dart';
 import 'package:mride/shared/router/app_router.dart';
 import 'package:mride/shared/themes/shad_theme.dart';
+import 'package:mride/shared/themes/theme_cubit.dart';
 import 'package:mride/injection.dart';
 import 'package:shadcn_ui/shadcn_ui.dart';
 
@@ -64,7 +65,7 @@ class MyApp extends StatefulWidget {
 }
 
 class _MyAppState extends State<MyApp> with WidgetsBindingObserver {
-  final ThemeMode _themeMode = ThemeMode.light;
+  late final ThemeCubit _themeCubit;
   late final WebSocketService _webSocketService;
   late final StreamSubscription<bool> _sessionSubscription;
 
@@ -72,6 +73,9 @@ class _MyAppState extends State<MyApp> with WidgetsBindingObserver {
   void initState() {
     super.initState();
     WidgetsBinding.instance.addObserver(this);
+    _themeCubit = getIt.isRegistered<ThemeCubit>()
+        ? getIt<ThemeCubit>()
+        : ThemeCubit();
     _webSocketService = WebSocketService();
     _sessionSubscription = DioClient().authStateStream.listen((authenticated) {
       if (!mounted || authenticated) return;
@@ -120,23 +124,26 @@ class _MyAppState extends State<MyApp> with WidgetsBindingObserver {
   Widget build(BuildContext context) {
     return MultiBlocProvider(
       providers: [
+        BlocProvider<ThemeCubit>.value(value: _themeCubit),
         BlocProvider(create: (_) => SplashBloc()),
         BlocProvider(create: (_) => AuthBloc()),
       ],
-      child: ShadApp.router(
-        themeMode: _themeMode,
-        theme: lightShadTheme,
-        darkTheme: darkShadTheme,
-        routerConfig: AppRouter.router,
-        debugShowCheckedModeBanner: false,
-        builder: (context, child) => BlocListener<SplashBloc, SplashState>(
-          listener: (context, state) {
-            if (state is SplashAuthenticated) {
-              _webSocketService.enableReconnection();
-              unawaited(_webSocketService.connect());
-            }
-          },
-          child: ScaffoldMessenger(child: child!),
+      child: BlocBuilder<ThemeCubit, ThemeMode>(
+        builder: (context, themeMode) => ShadApp.router(
+          themeMode: themeMode,
+          theme: lightShadTheme,
+          darkTheme: darkShadTheme,
+          routerConfig: AppRouter.router,
+          debugShowCheckedModeBanner: false,
+          builder: (context, child) => BlocListener<SplashBloc, SplashState>(
+            listener: (context, state) {
+              if (state is SplashAuthenticated) {
+                _webSocketService.enableReconnection();
+                unawaited(_webSocketService.connect());
+              }
+            },
+            child: ScaffoldMessenger(child: child!),
+          ),
         ),
       ),
     );

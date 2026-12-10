@@ -1,5 +1,5 @@
-import '../../domain/entities/user_entity.dart';
 import 'package:mride/core/network/dio_client.dart';
+import 'package:mride/features/settings/domain/entities/user_entity.dart';
 import 'package:mride/features/settings/domain/repositories/settings_repository.dart';
 
 class SettingsRepositoryImpl implements SettingsRepository {
@@ -10,20 +10,47 @@ class SettingsRepositoryImpl implements SettingsRepository {
   @override
   Future<SettingsUserProfile> getUserProfile() async {
     try {
-      final response = await _dioClient.get('/auth/profile');
-
+      final response = await _dioClient.get('/me');
       if (response.statusCode == 200 && response.data != null) {
         final data = response.data as Map<String, dynamic>;
+        final payload = data['data'] as Map<String, dynamic>?;
+        if (payload != null) {
+          final userJson = payload['user'] is Map<String, dynamic>
+              ? payload['user'] as Map<String, dynamic>
+              : payload;
+          return SettingsUserProfile.fromJson(userJson);
+        }
+      }
+      throw Exception('Failed to load user profile');
+    } catch (_) {
+      final fallback = await _dioClient.get('/auth/profile');
+      if (fallback.statusCode == 200 && fallback.data != null) {
+        final data = fallback.data as Map<String, dynamic>;
         if (data['data'] != null) {
           return SettingsUserProfile.fromJson(
             data['data'] as Map<String, dynamic>,
           );
         }
       }
-
       throw Exception('Failed to load user profile');
-    } catch (e) {
-      throw Exception('Failed to load user profile: ${e.toString()}');
+    }
+  }
+
+  @override
+  Future<List<SavedPlace>> getSavedPlaces() async {
+    try {
+      final response = await _dioClient.get('/places/saved');
+      if (response.statusCode == 200 && response.data is Map<String, dynamic>) {
+        final rawList = response.data['data'] as List<dynamic>? ?? const [];
+        return rawList
+            .whereType<Map<String, dynamic>>()
+            .map(SavedPlace.fromJson)
+            .where((place) => place.address.isNotEmpty)
+            .toList(growable: false);
+      }
+      return const [];
+    } catch (_) {
+      return const [];
     }
   }
 
@@ -32,17 +59,12 @@ class SettingsRepositoryImpl implements SettingsRepository {
     required String name,
     required String email,
   }) async {
-    try {
-      final response = await _dioClient.put(
-        '/update/profile',
-        data: {'name': name, 'email': email},
-      );
-
-      if (response.statusCode != 200) {
-        throw Exception('Failed to update profile');
-      }
-    } catch (e) {
-      throw Exception('Failed to update profile: ${e.toString()}');
+    final response = await _dioClient.put(
+      '/update/profile',
+      data: {'name': name, 'email': email},
+    );
+    if (response.statusCode != 200) {
+      throw Exception('Failed to update profile');
     }
   }
 
@@ -51,40 +73,27 @@ class SettingsRepositoryImpl implements SettingsRepository {
     required String currentPassword,
     required String newPassword,
   }) async {
-    try {
-      final response = await _dioClient.put(
-        '/update/password',
-        data: {
-          'current_password': currentPassword,
-          'new_password': newPassword,
-        },
-      );
-
-      if (response.statusCode != 200) {
-        throw Exception('Failed to update password');
-      }
-    } catch (e) {
-      throw Exception('Failed to update password: ${e.toString()}');
+    final response = await _dioClient.put(
+      '/update/password',
+      data: {'current_password': currentPassword, 'new_password': newPassword},
+    );
+    if (response.statusCode != 200) {
+      throw Exception('Failed to update password');
     }
   }
 
   @override
   Future<String> requestPhoneUpdate({required String newPhone}) async {
-    try {
-      final response = await _dioClient.post(
-        '/update/phone/request-update',
-        data: {'phone': newPhone},
-      );
-
-      if (response.statusCode == 200 && response.data != null) {
-        final data = response.data as Map<String, dynamic>;
-        return data['message'] ?? 'Verification code sent to your phone';
-      }
-
-      throw Exception('Failed to request phone update');
-    } catch (e) {
-      throw Exception('Failed to request phone update: ${e.toString()}');
+    final response = await _dioClient.post(
+      '/update/phone/request-update',
+      data: {'phone': newPhone},
+    );
+    if (response.statusCode == 200 && response.data != null) {
+      final data = response.data as Map<String, dynamic>;
+      return (data['message'] as String?) ??
+          'Verification code sent to your phone';
     }
+    throw Exception('Failed to request phone update');
   }
 
   @override
@@ -92,17 +101,12 @@ class SettingsRepositoryImpl implements SettingsRepository {
     required String newPhone,
     required String verificationCode,
   }) async {
-    try {
-      final response = await _dioClient.post(
-        '/update/phone/confirm-update',
-        data: {'phone': newPhone, 'verification_code': verificationCode},
-      );
-
-      if (response.statusCode != 200) {
-        throw Exception('Failed to confirm phone update');
-      }
-    } catch (e) {
-      throw Exception('Failed to confirm phone update: ${e.toString()}');
+    final response = await _dioClient.post(
+      '/update/phone/confirm-update',
+      data: {'phone': newPhone, 'verification_code': verificationCode},
+    );
+    if (response.statusCode != 200) {
+      throw Exception('Failed to confirm phone update');
     }
   }
 
@@ -111,17 +115,30 @@ class SettingsRepositoryImpl implements SettingsRepository {
     required double latitude,
     required double longitude,
   }) async {
-    try {
-      final response = await _dioClient.put(
-        '/update/location',
-        data: {'latitude': latitude, 'longitude': longitude},
-      );
+    final response = await _dioClient.put(
+      '/update/location',
+      data: {'latitude': latitude, 'longitude': longitude},
+    );
+    if (response.statusCode != 200) {
+      throw Exception('Failed to update location');
+    }
+  }
 
-      if (response.statusCode != 200) {
-        throw Exception('Failed to update location');
-      }
-    } catch (e) {
-      throw Exception('Failed to update location: ${e.toString()}');
+  @override
+  Future<void> logout() async {
+    try {
+      await _dioClient.post('/auth/logout');
+    } finally {
+      await _dioClient.clearTokens();
+    }
+  }
+
+  @override
+  Future<void> logoutAll() async {
+    try {
+      await _dioClient.post('/auth/logout-all');
+    } finally {
+      await _dioClient.clearTokens();
     }
   }
 }

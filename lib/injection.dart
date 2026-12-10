@@ -20,6 +20,7 @@ import 'package:mride/features/notifications/data/repositories/notification_repo
 import 'package:mride/features/notifications/domain/repositories/notification_repository.dart';
 import 'package:mride/features/notifications/presentation/bloc/notifications_cubit.dart';
 import 'package:mride/shared/navigation/notification_badge_cubit.dart';
+import 'package:mride/shared/themes/theme_cubit.dart';
 
 import 'package:mride/features/settings/data/repositories/settings_repository_impl.dart';
 import 'package:mride/features/settings/domain/repositories/settings_repository.dart';
@@ -35,6 +36,10 @@ import 'core/services/chat_service.dart';
 final GetIt getIt = GetIt.instance;
 
 Future<void> setupDependencies() async {
+  final themeCubit = ThemeCubit();
+  await themeCubit.load();
+  getIt.registerSingleton<ThemeCubit>(themeCubit);
+
   final dioClient = DioClient();
   await dioClient.init();
   getIt.registerSingleton<DioClient>(dioClient);

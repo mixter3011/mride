@@ -1,5 +1,5 @@
 import 'package:flutter_bloc/flutter_bloc.dart';
-import '../../domain/entities/user_entity.dart';
+import 'package:mride/features/settings/domain/entities/user_entity.dart';
 import 'package:mride/features/settings/domain/repositories/settings_repository.dart';
 
 abstract class SettingsState {}
@@ -8,13 +8,17 @@ class SettingsLoading extends SettingsState {}
 
 class SettingsLoaded extends SettingsState {
   final SettingsUserProfile user;
-  SettingsLoaded(this.user);
+  final List<SavedPlace> savedPlaces;
+
+  SettingsLoaded(this.user, {this.savedPlaces = const []});
 }
 
 class SettingsError extends SettingsState {
   final String message;
   SettingsError(this.message);
 }
+
+class SettingsLoggedOut extends SettingsState {}
 
 class ProfileUpdateSuccess extends SettingsState {}
 
@@ -38,9 +42,14 @@ class SettingsCubit extends Cubit<SettingsState> {
     try {
       emit(SettingsLoading());
       final user = await _settingsRepository.getUserProfile();
-      emit(SettingsLoaded(user));
+      final savedPlaces = await _settingsRepository.getSavedPlaces();
+      if (!isClosed) {
+        emit(SettingsLoaded(user, savedPlaces: savedPlaces));
+      }
     } catch (e) {
-      emit(SettingsError(e.toString()));
+      if (!isClosed) {
+        emit(SettingsError(_friendlyError(e)));
+      }
     }
   }
 
@@ -53,20 +62,15 @@ class SettingsCubit extends Cubit<SettingsState> {
       if (currentState is! SettingsLoaded) return;
 
       await _settingsRepository.updateProfile(name: name, email: email);
-
-      await loadUserProfile();
-
-      emit(ProfileUpdateSuccess());
-
-      final updatedUser = await _settingsRepository.getUserProfile();
-      emit(SettingsLoaded(updatedUser));
-    } catch (e) {
-      emit(SettingsError(e.toString()));
-
-      final currentState = state;
-      if (currentState is SettingsError) {
-        await loadUserProfile();
+      if (!isClosed) {
+        emit(ProfileUpdateSuccess());
       }
+      await loadUserProfile();
+    } catch (e) {
+      if (!isClosed) {
+        emit(SettingsError(_friendlyError(e)));
+      }
+      await loadUserProfile();
     }
   }
 
@@ -79,13 +83,14 @@ class SettingsCubit extends Cubit<SettingsState> {
         currentPassword: currentPassword,
         newPassword: newPassword,
       );
-
-      emit(PasswordUpdateSuccess());
-
+      if (!isClosed) {
+        emit(PasswordUpdateSuccess());
+      }
       await loadUserProfile();
     } catch (e) {
-      emit(SettingsError(e.toString()));
-
+      if (!isClosed) {
+        emit(SettingsError(_friendlyError(e)));
+      }
       await loadUserProfile();
     }
   }
@@ -95,9 +100,13 @@ class SettingsCubit extends Cubit<SettingsState> {
       final message = await _settingsRepository.requestPhoneUpdate(
         newPhone: newPhone,
       );
-      emit(PhoneVerificationSent(message));
+      if (!isClosed) {
+        emit(PhoneVerificationSent(message));
+      }
     } catch (e) {
-      emit(SettingsError(e.toString()));
+      if (!isClosed) {
+        emit(SettingsError(_friendlyError(e)));
+      }
       await loadUserProfile();
     }
   }
@@ -111,12 +120,14 @@ class SettingsCubit extends Cubit<SettingsState> {
         newPhone: newPhone,
         verificationCode: verificationCode,
       );
-
-      emit(PhoneUpdateSuccess());
-
+      if (!isClosed) {
+        emit(PhoneUpdateSuccess());
+      }
       await loadUserProfile();
     } catch (e) {
-      emit(SettingsError(e.toString()));
+      if (!isClosed) {
+        emit(SettingsError(_friendlyError(e)));
+      }
       await loadUserProfile();
     }
   }
@@ -130,13 +141,52 @@ class SettingsCubit extends Cubit<SettingsState> {
         latitude: latitude,
         longitude: longitude,
       );
-
-      emit(LocationUpdateSuccess());
-
+      if (!isClosed) {
+        emit(LocationUpdateSuccess());
+      }
       await loadUserProfile();
     } catch (e) {
-      emit(SettingsError(e.toString()));
+      if (!isClosed) {
+        emit(SettingsError(_friendlyError(e)));
+      }
       await loadUserProfile();
     }
+  }
+
+  Future<void> logout() async {
+    try {
+      await _settingsRepository.logout();
+      if (!isClosed) {
+        emit(SettingsLoggedOut());
+      }
+    } catch (e) {
+      if (!isClosed) {
+        emit(SettingsError(_friendlyError(e)));
+      }
+    }
+  }
+
+  Future<void> logoutAll() async {
+    try {
+      await _settingsRepository.logoutAll();
+      if (!isClosed) {
+        emit(SettingsLoggedOut());
+      }
+    } catch (e) {
+      if (!isClosed) {
+        emit(SettingsError(_friendlyError(e)));
+      }
+    }
+  }
+
+  String _friendlyError(Object error) {
+    final text = error.toString().toLowerCase();
+    if (text.contains('socketexception') ||
+        text.contains('connection') ||
+        text.contains('network') ||
+        text.contains('offline')) {
+      return 'You are offline. Reconnect to book or message.';
+    }
+    return 'Could not update your profile right now. Please try again.';
   }
 }
