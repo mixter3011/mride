@@ -5,7 +5,10 @@ import 'package:mride/injection.dart';
 import '../utils/ride_filter.dart';
 
 class RideService {
-  final DioClient _dioClient = getIt<DioClient>();
+  RideService({DioClient? dioClient}) : _dioClient = dioClient;
+
+  DioClient? _dioClient;
+  DioClient get _client => _dioClient ??= getIt<DioClient>();
 
   Future<bool> createRide({
     required String carNumber,
@@ -17,7 +20,7 @@ class RideService {
     required DateTime departureTime,
   }) async {
     try {
-      final response = await _dioClient.post(
+      final response = await _client.post(
         '/ride/create',
         data: {
           'car_number': carNumber,
@@ -37,7 +40,7 @@ class RideService {
 
   Future<bool> joinRide(int rideId) async {
     try {
-      final response = await _dioClient.post('/ride/$rideId/join');
+      final response = await _client.post('/ride/$rideId/join');
       return response.statusCode == 200 || response.statusCode == 201;
     } catch (e) {
       throw Exception('Failed to join ride: $e');
@@ -46,7 +49,7 @@ class RideService {
 
   Future<List<RideData>> getMyRides() async {
     try {
-      final response = await _dioClient.get('/rides/my');
+      final response = await _client.get('/rides/my');
 
       if (response.statusCode == 200 || response.statusCode == 201) {
         final List<dynamic> ridesJson = response.data['data'] ?? [];
@@ -78,7 +81,7 @@ class RideService {
     String? currentUserId,
   }) async {
     try {
-      final response = await _dioClient.dio.request(
+      final response = await _client.dio.request(
         '/rides/nearby',
         options: Options(
           method: 'GET',
@@ -146,7 +149,7 @@ class RideService {
     String? currentUserId,
   }) async {
     try {
-      final response = await _dioClient.get(
+      final response = await _client.get(
         '/rides/search',
         queryParameters: {'from': from, 'to': to},
       );
@@ -203,7 +206,7 @@ class RideService {
     String? currentUserId,
   }) async {
     try {
-      final response = await _dioClient.get(
+      final response = await _client.get(
         '/rides/search',
         queryParameters: {
           'from_lat': fromLat,
@@ -260,11 +263,84 @@ class RideService {
 
   Future<bool> leaveRide(int rideId) async {
     try {
-      final response = await _dioClient.delete('/ride/$rideId/leave');
+      final response = await _client.delete('/ride/$rideId/leave');
       return response.statusCode == 200 || response.statusCode == 204;
     } catch (e) {
       throw Exception('Failed to leave ride: $e');
     }
+  }
+
+  Future<RideHistoryPage> getRideHistory({
+    required String role,
+    String? status,
+    String? cursor,
+    int limit = 20,
+  }) async {
+    try {
+      final query = <String, dynamic>{
+        'role': role,
+        'limit': limit,
+        if (status != null && status.isNotEmpty) 'status': status,
+        if (cursor != null && cursor.isNotEmpty) 'cursor': cursor,
+      };
+      final response = await _client.get(
+        '/rides/history',
+        queryParameters: query,
+      );
+      if (response.statusCode == 200 || response.statusCode == 201) {
+        final data = response.data['data'] as Map<String, dynamic>? ?? {};
+        return RideHistoryPage.fromJson(data);
+      }
+      throw Exception('Failed to fetch ride history: ${response.statusCode}');
+    } catch (e) {
+      throw Exception('Failed to fetch ride history: $e');
+    }
+  }
+}
+
+class RideHistoryPage {
+  final List<RideHistoryItem> rides;
+  final String nextCursor;
+
+  const RideHistoryPage({required this.rides, required this.nextCursor});
+
+  bool get hasMore => nextCursor.isNotEmpty;
+
+  factory RideHistoryPage.fromJson(Map<String, dynamic> json) {
+    final rawRides = json['rides'] as List<dynamic>? ?? const [];
+    return RideHistoryPage(
+      rides: rawRides
+          .whereType<Map<String, dynamic>>()
+          .map(RideHistoryItem.fromJson)
+          .toList(growable: false),
+      nextCursor: (json['next_cursor'] as String?) ?? '',
+    );
+  }
+}
+
+class RideHistoryItem {
+  final int id;
+  final String fromLocation;
+  final String toLocation;
+  final DateTime departureTime;
+  final String status;
+
+  const RideHistoryItem({
+    required this.id,
+    required this.fromLocation,
+    required this.toLocation,
+    required this.departureTime,
+    required this.status,
+  });
+
+  factory RideHistoryItem.fromJson(Map<String, dynamic> json) {
+    return RideHistoryItem(
+      id: (json['id'] as num).toInt(),
+      fromLocation: (json['from_location'] as String?) ?? '',
+      toLocation: (json['to_location'] as String?) ?? '',
+      departureTime: DateTime.parse(json['departure_time'] as String).toLocal(),
+      status: (json['status'] as String?) ?? 'expired',
+    );
   }
 }
 
@@ -362,7 +438,7 @@ class Ride {
       carNumber: json['car_number'],
       carModel: json['car_model'],
       passengerCount: json['passenger_count'],
-      price: (json['price'] as num).toDouble(),
+      price: (json['price'] as num?)?.toDouble() ?? 0.0,
       fromLocation: json['from_location'],
       toLocation: json['to_location'],
       fromLatitude: (json['from_latitude'] as num).toDouble(),

@@ -25,7 +25,7 @@ The user adds tasks at the bottom of the table. The agent updates statuses and t
 | F07 | Full-screen location search per Stitch: saved, recent, campus, choose-on-map, "Use current location", Places Autocomplete (New) with debounce, session tokens, stale-request cancel, local-first results, Google attribution when predictions are shown, loading/empty/error/offline states | [ ] | T10a (done); T10b, T10c | Keyboard never covers results; fast first paint; tests for debounce, cancel and out-of-order responses |
 | F08 | Create ride flow per Stitch: route preview (line, distance, duration), date/time, Repeat (days; creates a subscription via the existing flow), seats, price per seat entered by the driver (no fair-split badge), vehicle make/model + plate (no colour); handle `403 driver_not_verified` and `403 avatar_required` | [ ] | T10d, T13b | Validation, review step, success state, clear error cards; Repeat on creates a subscription with its chat room |
 | F09 | Ride detail per Stitch with all variants: not joined (Join + confirm), joined (Leave + confirm dialog), driver view (manage/cancel), full, completed, cancelled; route line, driver/passengers with avatars, masked plate from the API, "Verified driver" only when `verified` is true | [ ] | T13a (done), T13c | Inaccessible rides show a not-found state; no raw plate computed on the client; route cached |
-| F10 | Rides tab per Stitch: Created / Joined / History with cursor pagination and status filter | [ ] | T03, T05 (done) | History pages load; empty states have actions |
+| F10 | Rides tab per Stitch: Created / Joined / History with cursor pagination and status filter | [x] | T03, T05 (done) | History pages load; empty states have actions |
 | F11 | Chats per Stitch: list with ride context and unread badges; group thread (header with route, time and participant avatars; sender names on incoming bubbles; quick replies including "At pickup point"; sending/failed/retry; read-only banner for expired chats) | [ ] | T14d | Rows show route, date, role, status, counterpart avatar; expired chats read-only |
 | F12 | Notifications per Stitch: grouped Today/Earlier, typed icons, grouped chat messages, deep-link on tap, mark all read | [ ] | T14b, T14c | Never shows "57w ago"; tap opens the right screen |
 | F13 | Profile and Account settings per Stitch (tabs Vehicle | Edit profile | Notifications): single Edit mode, saved places as addresses, vehicle form, notification toggles from the API, theme switch, logout and logout-all; hide Colour/Department until supported | [ ] | T10d | No raw coordinates anywhere; changing the plate warns that re-verification is needed |
@@ -60,6 +60,11 @@ Live trip tracking · Google photo import · Google login.
 
 
 ## Handoff notes (newest first; one entry per session)
+
+### 2026-12-11 — F10 — My Rides tab complete
+- Rebuilt My Rides (`HistoryScreen`, `HistoryCubit`, `RideService.getRideHistory`) with Created, Joined, and History tabs, role/status filters, cursor pagination (`Load more`), Stitch cards, `NotificationBellButton`, and loading/empty/error/offline states. Replaced "Live now"/"Open live trip" with "In progress"/"View ride" and omitted fake co-traveller avatars per `gaps.md`.
+- All 29 tests passed (3 new cubit + widget tests in light/dark mode); `flutter analyze` has 0 new warnings (25 baseline issues). Simulator: open My Rides in light/dark mode, switch Created/Joined/History, filter History by role and status, tap Load more, and check empty/leave dialogs.
+- Next up: F12 (Notifications inbox with grouped Today/Earlier, `group_chat=true`, typed icons, deep-link on tap, mark all read).
 
 ### 2026-12-11 — F03b — drawers removed and shell destinations wired
 - Removed `drawer:` and hamburger menu controls from all 7 feature screens (`HomeScreen`, `HistoryScreen`, `ChatListScreen`, `ChatScreen`, `SettingsScreen`, `NotificationsScreen`, `SubscriptionScreen`) and replaced inbox buttons with `NotificationBellButton`. Added Back navigation on pushed screens and Recurring rides (`/subscriptions`) + Log out entries on Profile/Settings.
