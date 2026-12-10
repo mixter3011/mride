@@ -4,7 +4,6 @@ import 'package:go_router/go_router.dart';
 import 'package:mride/features/chat/presentation/bloc/chat_cubit.dart';
 import 'package:mride/features/home/presentation/bloc/home_cubit.dart';
 import 'package:mride/features/home/presentation/bloc/home_state.dart';
-import 'package:mride/features/home/presentation/components/sidebar.dart';
 import 'package:mride/shared/themes/app_colors.dart';
 import 'package:intl/intl.dart';
 import 'chat_list_screen.dart';
@@ -26,7 +25,6 @@ class ChatScreen extends StatefulWidget {
 }
 
 class _ChatScreenState extends State<ChatScreen> {
-  final GlobalKey<ScaffoldState> _scaffoldKey = GlobalKey<ScaffoldState>();
   final TextEditingController _messageController = TextEditingController();
   final ScrollController _scrollController = ScrollController();
   final FocusNode _messageFocusNode = FocusNode();
@@ -63,30 +61,6 @@ class _ChatScreenState extends State<ChatScreen> {
       if (mounted) {
         context.read<ChatCubit>().loadSubscriptionChatHistory(widget.chatId);
       }
-    }
-  }
-
-  void _handleMenuItemTap(String menuItem) {
-    Navigator.pop(context);
-    switch (menuItem) {
-      case 'Home':
-        context.go('/home');
-        break;
-      case 'History':
-        context.go('/history');
-        break;
-      case 'Inbox':
-        context.go('/notifications');
-        break;
-      case 'Settings':
-        context.go('/settings');
-        break;
-      case 'Subscriptions':
-        context.go('/subscriptions');
-        break;
-      case 'Chat':
-        _navigateBackToChatList();
-        break;
     }
   }
 
@@ -144,31 +118,6 @@ class _ChatScreenState extends State<ChatScreen> {
         _messageFocusNode.unfocus();
       },
       child: Scaffold(
-        key: _scaffoldKey,
-        drawer: BlocBuilder<HomeCubit, HomeState>(
-          builder: (context, state) {
-            if (state is HomeLoaded) {
-              return CustomSidebar(
-                userName: state.user.name,
-                userEmail: state.user.email,
-                onLogout: () {
-                  Navigator.pop(context);
-                  context.read<HomeCubit>().logout();
-                },
-                onMenuItemTap: _handleMenuItemTap,
-              );
-            }
-            return CustomSidebar(
-              userName: 'Loading...',
-              userEmail: 'loading@example.com',
-              onLogout: () {
-                Navigator.pop(context);
-                context.go('/');
-              },
-              onMenuItemTap: _handleMenuItemTap,
-            );
-          },
-        ),
         backgroundColor: const Color(0xFFF8F9FA),
         appBar: AppBar(
           leading: IconButton(

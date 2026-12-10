@@ -3,7 +3,6 @@ import 'package:flutter_bloc/flutter_bloc.dart';
 import 'package:go_router/go_router.dart';
 import 'package:mride/features/home/presentation/bloc/home_cubit.dart';
 import 'package:mride/features/home/presentation/bloc/home_state.dart';
-import 'package:mride/features/home/presentation/components/sidebar.dart';
 import 'package:mride/features/subscriptions/presentation/bloc/subscription_cubit.dart';
 import 'package:mride/features/subscriptions/presentation/bloc/subscription_state.dart';
 import 'package:mride/features/subscriptions/presentation/bloc/subscription_toggle_cubit.dart';
@@ -22,7 +21,6 @@ class SubscriptionScreen extends StatefulWidget {
 }
 
 class _SubscriptionScreenState extends State<SubscriptionScreen> {
-  final GlobalKey<ScaffoldState> _scaffoldKey = GlobalKey<ScaffoldState>();
   bool _showCreateForm = false;
 
   @override
@@ -52,38 +50,6 @@ class _SubscriptionScreenState extends State<SubscriptionScreen> {
     toggleCubit.switchToAll();
   }
 
-  void _openDrawer() {
-    _scaffoldKey.currentState?.openDrawer();
-  }
-
-  void _handleMenuItemTap(String menuItem) {
-    switch (menuItem) {
-      case 'Home':
-        Navigator.pop(context);
-        context.go('/home');
-        break;
-      case 'History':
-        Navigator.pop(context);
-        context.go('/history');
-        break;
-      case 'Inbox':
-        Navigator.pop(context);
-        context.go('/notifications');
-        break;
-      case 'Settings':
-        Navigator.pop(context);
-        context.go('/settings');
-        break;
-      case 'Subscriptions':
-        Navigator.pop(context);
-        break;
-      case 'Chat':
-        Navigator.pop(context);
-        context.go('/chat');
-        break;
-    }
-  }
-
   void _showCreateSubscriptionForm() {
     setState(() {
       _showCreateForm = true;
@@ -108,31 +74,6 @@ class _SubscriptionScreenState extends State<SubscriptionScreen> {
   @override
   Widget build(BuildContext context) {
     return Scaffold(
-      key: _scaffoldKey,
-      drawer: BlocBuilder<HomeCubit, HomeState>(
-        builder: (context, state) {
-          if (state is HomeLoaded) {
-            return CustomSidebar(
-              userName: state.user.name,
-              userEmail: state.user.email,
-              onLogout: () {
-                Navigator.pop(context);
-                BlocProvider.of<HomeCubit>(context).logout();
-              },
-              onMenuItemTap: _handleMenuItemTap,
-            );
-          }
-          return CustomSidebar(
-            userName: 'Loading...',
-            userEmail: 'loading@example.com',
-            onLogout: () {
-              Navigator.pop(context);
-              context.go('/');
-            },
-            onMenuItemTap: _handleMenuItemTap,
-          );
-        },
-      ),
       backgroundColor: const Color(0xFFF8F9FA),
       floatingActionButton: !_showCreateForm
           ? FloatingActionButton.extended(
@@ -394,9 +335,16 @@ class _SubscriptionScreenState extends State<SubscriptionScreen> {
                           ],
                         ),
                         child: IconButton(
-                          onPressed: _openDrawer,
+                          tooltip: 'Back',
+                          onPressed: () {
+                            if (context.canPop()) {
+                              context.pop();
+                            } else {
+                              context.go('/profile');
+                            }
+                          },
                           icon: const Icon(
-                            Icons.menu,
+                            Icons.arrow_back_rounded,
                             color: Colors.black,
                             size: 24,
                           ),

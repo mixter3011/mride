@@ -1,10 +1,8 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_bloc/flutter_bloc.dart';
 import 'package:go_router/go_router.dart';
-import 'package:mride/features/home/presentation/bloc/home_state.dart';
 import 'package:mride/features/notifications/presentation/bloc/notifications_cubit.dart';
 import 'package:mride/features/home/presentation/bloc/home_cubit.dart';
-import 'package:mride/features/home/presentation/components/sidebar.dart';
 import 'package:mride/features/notifications/presentation/components/notification_item.dart';
 
 class NotificationsScreen extends StatefulWidget {
@@ -15,72 +13,15 @@ class NotificationsScreen extends StatefulWidget {
 }
 
 class _NotificationsScreenState extends State<NotificationsScreen> {
-  final GlobalKey<ScaffoldState> _scaffoldKey = GlobalKey<ScaffoldState>();
-
   @override
   void initState() {
     super.initState();
     BlocProvider.of<NotificationsCubit>(context).loadNotifications();
   }
 
-  void _handleMenuItemTap(String menuItem) {
-    switch (menuItem) {
-      case 'Home':
-        Navigator.pop(context);
-        context.go('/home');
-        break;
-      case 'History':
-        Navigator.pop(context);
-        context.go('/history');
-        break;
-      case 'Inbox':
-        Navigator.pop(context);
-        break;
-      case 'Settings':
-        Navigator.pop(context);
-        context.go('/settings');
-        break;
-      case 'Subscriptions':
-        Navigator.pop(context);
-        context.go('/subscriptions');
-        break;
-      case 'Chat':
-        Navigator.pop(context);
-        context.go('/chat');
-        break;
-    }
-    Navigator.pop(context);
-  }
-
   @override
   Widget build(BuildContext context) {
     return Scaffold(
-      key: _scaffoldKey,
-      drawer: BlocBuilder<HomeCubit, HomeState>(
-        builder: (context, state) {
-          if (state is HomeLoaded) {
-            return CustomSidebar(
-              userName: state.user.name,
-              userEmail: state.user.email,
-              onLogout: () {
-                Navigator.pop(context);
-                BlocProvider.of<HomeCubit>(context).logout();
-              },
-              onMenuItemTap: _handleMenuItemTap,
-            );
-          }
-          return CustomSidebar(
-            userName: 'Loading...',
-            userEmail: 'loading@example.com',
-            onLogout: () {
-              Navigator.pop(context);
-
-              context.go('/');
-            },
-            onMenuItemTap: _handleMenuItemTap,
-          );
-        },
-      ),
       backgroundColor: const Color(0xFFF8F9FA),
       body: Stack(
         children: [
@@ -115,10 +56,16 @@ class _NotificationsScreenState extends State<NotificationsScreen> {
                             ],
                           ),
                           child: IconButton(
-                            onPressed: () =>
-                                _scaffoldKey.currentState?.openDrawer(),
+                            tooltip: 'Back',
+                            onPressed: () {
+                              if (context.canPop()) {
+                                context.pop();
+                              } else {
+                                context.go('/home');
+                              }
+                            },
                             icon: const Icon(
-                              Icons.menu,
+                              Icons.arrow_back_rounded,
                               color: Colors.black,
                               size: 24,
                             ),

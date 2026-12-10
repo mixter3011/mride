@@ -4,7 +4,6 @@ import 'package:go_router/go_router.dart';
 import 'package:mride/features/history/presentation/bloc/history_cubit.dart';
 import 'package:mride/features/history/presentation/bloc/history_toggle_cubit.dart';
 import 'package:mride/features/home/presentation/components/header.dart';
-import 'package:mride/features/home/presentation/components/sidebar.dart';
 import 'package:mride/features/home/presentation/bloc/home_cubit.dart';
 import 'package:mride/features/home/presentation/bloc/home_state.dart';
 
@@ -19,8 +18,6 @@ class HistoryScreen extends StatefulWidget {
 }
 
 class HistoryScreenState extends State<HistoryScreen> {
-  final GlobalKey<ScaffoldState> _scaffoldKey = GlobalKey<ScaffoldState>();
-
   @override
   void initState() {
     super.initState();
@@ -30,68 +27,9 @@ class HistoryScreenState extends State<HistoryScreen> {
     BlocProvider.of<HistoryToggleCubit>(context).switchToCreated();
   }
 
-  void _openDrawer() {
-    _scaffoldKey.currentState?.openDrawer();
-  }
-
-  void _handleMenuItemTap(String menuItem) {
-    switch (menuItem) {
-      case 'Home':
-        Navigator.pop(context);
-        context.go('/home');
-        break;
-      case 'History':
-        Navigator.pop(context);
-        break;
-      case 'Inbox':
-        Navigator.pop(context);
-        context.go('/notifications');
-        break;
-      case 'Settings':
-        Navigator.pop(context);
-        context.go('/settings');
-        break;
-      case 'Subscriptions':
-        context.go('/subscriptions');
-        break;
-      case 'Chat':
-        Navigator.pop(context);
-        context.go('/chat');
-        break;
-    }
-
-    Navigator.pop(context);
-  }
-
   @override
   Widget build(BuildContext context) {
     return Scaffold(
-      key: _scaffoldKey,
-      drawer: BlocBuilder<HomeCubit, HomeState>(
-        builder: (context, state) {
-          if (state is HomeLoaded) {
-            return CustomSidebar(
-              userName: state.user.name,
-              userEmail: state.user.email,
-              onLogout: () {
-                Navigator.pop(context);
-                BlocProvider.of<HomeCubit>(context).logout();
-              },
-              onMenuItemTap: _handleMenuItemTap,
-            );
-          }
-          return CustomSidebar(
-            userName: 'Loading...',
-            userEmail: 'loading@example.com',
-            onLogout: () {
-              Navigator.pop(context);
-
-              context.go('/');
-            },
-            onMenuItemTap: _handleMenuItemTap,
-          );
-        },
-      ),
       backgroundColor: const Color(0xFFF8F9FA),
       body: MultiBlocListener(
         listeners: [
@@ -276,10 +214,7 @@ class HistoryScreenState extends State<HistoryScreen> {
               ),
             ),
 
-            HeaderComponent(
-              onMenuPressed: _openDrawer,
-              onNotifPressed: () => context.go('/notifications'),
-            ),
+            const HeaderComponent(),
 
             const HistoryToggleComponent(),
           ],

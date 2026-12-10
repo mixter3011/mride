@@ -7,7 +7,6 @@ import 'package:mride/features/home/presentation/bloc/home_state.dart';
 import 'package:mride/features/home/presentation/bloc/toggle_cubit.dart';
 import 'package:mride/features/home/presentation/components/greeting.dart';
 import 'package:mride/features/home/presentation/components/header.dart';
-import 'package:mride/features/home/presentation/components/sidebar.dart';
 import 'package:mride/features/home/presentation/components/toggle.dart';
 import 'package:mride/features/rides/presentation/components/ride_offer_form.dart';
 import 'package:mride/features/home/presentation/components/ride_search_bar.dart';
@@ -23,7 +22,6 @@ class HomeScreen extends StatefulWidget {
 }
 
 class _HomeScreenState extends State<HomeScreen> {
-  final GlobalKey<ScaffoldState> _scaffoldKey = GlobalKey<ScaffoldState>();
   final GlobalKey<RideSearchBarState> _searchBarKey =
       GlobalKey<RideSearchBarState>();
 
@@ -35,38 +33,6 @@ class _HomeScreenState extends State<HomeScreen> {
       homeCubit.loadUserProfile();
     }
     BlocProvider.of<ToggleCubit>(context).switchToRequest();
-  }
-
-  void _openDrawer() {
-    _scaffoldKey.currentState?.openDrawer();
-  }
-
-  void _handleMenuItemTap(String menuItem) {
-    switch (menuItem) {
-      case 'Home':
-        break;
-      case 'History':
-        Navigator.pop(context);
-        context.go('/history');
-        break;
-      case 'Inbox':
-        Navigator.pop(context);
-        context.go('/notifications');
-        break;
-      case 'Settings':
-        Navigator.pop(context);
-        context.go('/settings');
-        break;
-      case 'Subscriptions':
-        Navigator.pop(context);
-        context.go('/subscriptions');
-        break;
-      case 'Chat':
-        Navigator.pop(context);
-        context.go('/chat');
-        break;
-    }
-    Navigator.pop(context);
   }
 
   void _handleTextSearch(String from, String to) {
@@ -152,32 +118,7 @@ class _HomeScreenState extends State<HomeScreen> {
   @override
   Widget build(BuildContext context) {
     return Scaffold(
-      key: _scaffoldKey,
       resizeToAvoidBottomInset: false,
-      drawer: BlocBuilder<HomeCubit, HomeState>(
-        builder: (context, state) {
-          if (state is HomeLoaded) {
-            return CustomSidebar(
-              userName: state.user.name,
-              userEmail: state.user.email,
-              onLogout: () {
-                Navigator.pop(context);
-                BlocProvider.of<HomeCubit>(context).logout();
-              },
-              onMenuItemTap: _handleMenuItemTap,
-            );
-          }
-          return CustomSidebar(
-            userName: 'Loading...',
-            userEmail: 'loading@example.com',
-            onLogout: () {
-              Navigator.pop(context);
-              BlocProvider.of<HomeCubit>(context).logout();
-            },
-            onMenuItemTap: _handleMenuItemTap,
-          );
-        },
-      ),
       body: MultiBlocListener(
         listeners: [
           BlocListener<HomeCubit, HomeState>(
@@ -257,10 +198,7 @@ class _HomeScreenState extends State<HomeScreen> {
                     ),
                   ),
 
-                HeaderComponent(
-                  onMenuPressed: _openDrawer,
-                  onNotifPressed: () => context.go('/notifications'),
-                ),
+                const HeaderComponent(),
 
                 const ToggleComponent(),
 

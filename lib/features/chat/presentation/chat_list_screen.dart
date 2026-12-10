@@ -3,7 +3,7 @@ import 'package:flutter_bloc/flutter_bloc.dart';
 import 'package:go_router/go_router.dart';
 import 'package:mride/features/home/presentation/bloc/home_cubit.dart';
 import 'package:mride/features/home/presentation/bloc/home_state.dart';
-import 'package:mride/features/home/presentation/components/sidebar.dart';
+import 'package:mride/shared/navigation/app_shell.dart';
 import 'package:mride/shared/themes/app_colors.dart';
 import 'package:intl/intl.dart';
 import 'package:mride/features/chat/presentation/bloc/chat_cubit.dart';
@@ -29,7 +29,6 @@ class ChatListScreen extends StatefulWidget {
 }
 
 class _ChatListScreenState extends State<ChatListScreen> {
-  final GlobalKey<ScaffoldState> _scaffoldKey = GlobalKey<ScaffoldState>();
   late ChatToggleCubit _chatToggleCubit;
 
   @override
@@ -57,33 +56,6 @@ class _ChatListScreenState extends State<ChatListScreen> {
   void dispose() {
     _chatToggleCubit.close();
     super.dispose();
-  }
-
-  void _openDrawer() {
-    _scaffoldKey.currentState?.openDrawer();
-  }
-
-  void _handleMenuItemTap(String menuItem) {
-    Navigator.pop(context);
-    switch (menuItem) {
-      case 'Home':
-        context.go('/home');
-        break;
-      case 'History':
-        context.go('/history');
-        break;
-      case 'Inbox':
-        context.go('/notifications');
-        break;
-      case 'Settings':
-        context.go('/settings');
-        break;
-      case 'Subscriptions':
-        context.go('/subscriptions');
-        break;
-      case 'Chat':
-        break;
-    }
   }
 
   String _formatTime(DateTime time) {
@@ -245,31 +217,6 @@ class _ChatListScreenState extends State<ChatListScreen> {
   @override
   Widget build(BuildContext context) {
     return Scaffold(
-      key: _scaffoldKey,
-      drawer: BlocBuilder<HomeCubit, HomeState>(
-        builder: (context, state) {
-          if (state is HomeLoaded) {
-            return CustomSidebar(
-              userName: state.user.name,
-              userEmail: state.user.email,
-              onLogout: () {
-                Navigator.pop(context);
-                context.read<HomeCubit>().logout();
-              },
-              onMenuItemTap: _handleMenuItemTap,
-            );
-          }
-          return CustomSidebar(
-            userName: 'Loading...',
-            userEmail: 'loading@example.com',
-            onLogout: () {
-              Navigator.pop(context);
-              context.go('/');
-            },
-            onMenuItemTap: _handleMenuItemTap,
-          );
-        },
-      ),
       backgroundColor: const Color(0xFFF8F9FA),
       body: MultiBlocListener(
         listeners: [
@@ -466,28 +413,6 @@ class _ChatListScreenState extends State<ChatListScreen> {
                   padding: const EdgeInsets.fromLTRB(16, 0, 16, 0),
                   child: Row(
                     children: [
-                      Container(
-                        decoration: BoxDecoration(
-                          color: Colors.white,
-                          borderRadius: BorderRadius.circular(8),
-                          boxShadow: [
-                            BoxShadow(
-                              color: Colors.black.withOpacity(0.1),
-                              blurRadius: 4,
-                              offset: const Offset(0, 2),
-                            ),
-                          ],
-                        ),
-                        child: IconButton(
-                          onPressed: _openDrawer,
-                          icon: const Icon(
-                            Icons.menu,
-                            color: Colors.black,
-                            size: 24,
-                          ),
-                        ),
-                      ),
-                      const SizedBox(width: 16),
                       const Text(
                         'Chats',
                         style: TextStyle(
@@ -497,69 +422,7 @@ class _ChatListScreenState extends State<ChatListScreen> {
                         ),
                       ),
                       const Spacer(),
-                      BlocBuilder<HomeCubit, HomeState>(
-                        buildWhen: (previous, current) {
-                          if (previous is HomeLoaded && current is HomeLoaded) {
-                            return true;
-                          }
-                          return previous.runtimeType != current.runtimeType;
-                        },
-                        builder: (context, state) {
-                          final homeCubit = context.read<HomeCubit>();
-                          final unreadCount = homeCubit.unreadNotificationCount;
-
-                          return Stack(
-                            children: [
-                              Container(
-                                decoration: BoxDecoration(
-                                  color: Colors.white,
-                                  borderRadius: BorderRadius.circular(8),
-                                  boxShadow: [
-                                    BoxShadow(
-                                      color: Colors.black.withOpacity(0.1),
-                                      blurRadius: 4,
-                                      offset: const Offset(0, 2),
-                                    ),
-                                  ],
-                                ),
-                                child: IconButton(
-                                  onPressed: () => context.go('/notifications'),
-                                  icon: const Icon(
-                                    Icons.all_inbox_outlined,
-                                    color: Colors.blue,
-                                    size: 30,
-                                  ),
-                                ),
-                              ),
-                              if (unreadCount > 0)
-                                Positioned(
-                                  top: 4,
-                                  right: 4,
-                                  child: Container(
-                                    padding: const EdgeInsets.all(2),
-                                    decoration: BoxDecoration(
-                                      color: Colors.red,
-                                      borderRadius: BorderRadius.circular(10),
-                                    ),
-                                    constraints: const BoxConstraints(
-                                      minWidth: 20,
-                                      minHeight: 20,
-                                    ),
-                                    child: Text(
-                                      unreadCount > 99 ? '99+' : '$unreadCount',
-                                      style: const TextStyle(
-                                        color: Colors.white,
-                                        fontSize: 12,
-                                        fontWeight: FontWeight.bold,
-                                      ),
-                                      textAlign: TextAlign.center,
-                                    ),
-                                  ),
-                                ),
-                            ],
-                          );
-                        },
-                      ),
+                      const NotificationBellButton(),
                     ],
                   ),
                 ),

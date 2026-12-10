@@ -13,9 +13,9 @@ The user adds tasks at the bottom of the table. The agent updates statuses and t
 | F02a | Rotation header, serialized refresh, at most one replay, invalid-token sign-out | [x] | T04 | Mocked-Dio concurrency, replay and failure tests |
 | F02b | Secure token storage and startup restore via GET /me | [x] | T04 | Migration and startup tests, full Flutter suite |
 | F02c | WebSocket reconnect on 4401 | [x] | T04 | Refresh once and reconnect with rotated access token |
-| F03 | App shell: navigation pattern per Stitch (default bottom nav: Home, Rides, Chats, Profile), notification bell with unread badge, route structure, deep-link target stub | [~] | - | Matches the Stitch shell in both themes; old drawer removed; route tests |
+| F03 | App shell: navigation pattern per Stitch (default bottom nav: Home, Rides, Chats, Profile), notification bell with unread badge, route structure, deep-link target stub | [x] | - | Matches the Stitch shell in both themes; old drawer removed; route tests |
 | F03a | App shell, bottom nav, notification badge cubit/bell, ShellRoute wiring, deep-link resolver & ride stub | [x] | - | Shell renders in light/dark; tabs switch cleanly; unread badge reads `/notifications/unread-count`; deep-link tests pass |
-| F03b | Remove drawers from all feature screens and keep every existing destination reachable from the shell | [ ] | - | No drawers remain; notification bell wired; Subscriptions and all existing routes reachable |
+| F03b | Remove drawers from all feature screens and keep every existing destination reachable from the shell | [x] | - | No drawers remain; notification bell wired; Subscriptions and all existing routes reachable |
 | F04 | Auth screens per Stitch: landing, sign in (email + password only, no phone OTP), sign up (domain hint from config, password rules matching the backend policy, Terms/Privacy consent), OTP screen (6 boxes, resend countdown from Retry-After, wrong/expired/locked states), forgot/reset as a linear two-step flow that includes the code field, error mapping | [x] | T06a (done); T06c-T06e for the final OTP flow | Widget tests for validation, OTP states and error mapping; matches Stitch; no overlap of art and fields |
 | F04a | Stitch faculty landing and email-only sign in | [x] | T06a | Only email and password are sent. Faculty email validation and recovery entry work |
 | F04b | Stitch signup with consent and documented fields | [x] | T06a | Mobile required, policy links configurable, 8-character minimum |
@@ -60,6 +60,11 @@ Live trip tracking · Google photo import · Google login.
 
 
 ## Handoff notes (newest first; one entry per session)
+
+### 2026-12-11 — F03b — drawers removed and shell destinations wired
+- Removed `drawer:` and hamburger menu controls from all 7 feature screens (`HomeScreen`, `HistoryScreen`, `ChatListScreen`, `ChatScreen`, `SettingsScreen`, `NotificationsScreen`, `SubscriptionScreen`) and replaced inbox buttons with `NotificationBellButton`. Added Back navigation on pushed screens and Recurring rides (`/subscriptions`) + Log out entries on Profile/Settings.
+- All 26 tests passed; `flutter analyze` stayed at the baseline 1 warning and 25 infos with 0 new issues. Simulator: open Home, My Rides, Chats, and Profile via the bottom nav in light/dark mode; verify no drawers remain, tap the bell to open Notifications and pop back, and open Recurring rides from Profile.
+- F03 is complete. Next up: F10 (My Rides tab: Created / Joined / History with cursor pagination and status filter).
 
 ### 2026-12-11 — F03a — app shell, bottom nav, notification badge and deep-link stub complete
 - Added `AppShell`, `NotificationBellButton`, `NotificationBadgeCubit` (`GET /notifications/unread-count`), `DeepLinkResolver`, and `RideDeepLinkStubScreen` (`/rides/:rideId`), and wired `ShellRoute` in `app_router.dart` for Home (`/home`), My Rides (`/history`), Chats (`/chat`), and Profile (`/profile`, `/settings` alias).
