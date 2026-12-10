@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:flutter_bloc/flutter_bloc.dart';
 import 'package:geolocator/geolocator.dart';
 import 'package:google_maps_flutter/google_maps_flutter.dart';
@@ -26,6 +28,56 @@ class CurrentLocationOutcome {
 
 typedef CurrentLocationResolver = Future<CurrentLocationOutcome> Function();
 
+abstract class PlacesAutocompleteClient {
+  Future<List<PlaceItem>> autocomplete(
+    String query, {
+    required String sessionToken,
+    LatLng? biasCenter,
+  });
+
+  Future<PlaceItem?> fetchDetails(
+    String placeId, {
+    required String sessionToken,
+    String? fallbackLabel,
+    String? fallbackAddress,
+  });
+
+  void cancelInFlight();
+}
+
+class GooglePlacesAutocompleteClient implements PlacesAutocompleteClient {
+  GooglePlacesAutocompleteClient(this._service);
+
+  final GoogleMapsLocationService _service;
+
+  @override
+  Future<List<PlaceItem>> autocomplete(
+    String query, {
+    required String sessionToken,
+    LatLng? biasCenter,
+  }) => _service.autocompletePlaces(
+    query,
+    sessionToken: sessionToken,
+    biasCenter: biasCenter,
+  );
+
+  @override
+  Future<PlaceItem?> fetchDetails(
+    String placeId, {
+    required String sessionToken,
+    String? fallbackLabel,
+    String? fallbackAddress,
+  }) => _service.fetchPlaceDetails(
+    placeId,
+    sessionToken: sessionToken,
+    fallbackLabel: fallbackLabel,
+    fallbackAddress: fallbackAddress,
+  );
+
+  @override
+  void cancelInFlight() => _service.cancelInFlightAutocomplete();
+}
+
 class LocationSearchState {
   const LocationSearchState({
     this.activeField = LocationField.destination,
@@ -36,8 +88,12 @@ class LocationSearchState {
     this.savedPlaces = const [],
     this.recentPlaces = const [],
     this.campusPlace,
+    this.networkPredictions = const [],
     this.isLoadingInitial = false,
     this.initialError,
+    this.isSearchingNetwork = false,
+    this.isResolvingDetails = false,
+    this.networkError,
     this.isLocatingCurrent = false,
     this.locationNotice,
   });
@@ -50,8 +106,12 @@ class LocationSearchState {
   final List<PlaceItem> savedPlaces;
   final List<PlaceItem> recentPlaces;
   final PlaceItem? campusPlace;
+  final List<PlaceItem> networkPredictions;
   final bool isLoadingInitial;
   final String? initialError;
+  final bool isSearchingNetwork;
+  final bool isResolvingDetails;
+  final String? networkError;
   final bool isLocatingCurrent;
   final String? locationNotice;
 
@@ -59,6 +119,9 @@ class LocationSearchState {
       activeField == LocationField.pickup ? pickupQuery : destinationQuery;
 
   bool get hasBothSelected => pickup != null && destination != null;
+
+  bool get showGoogleAttribution =>
+      activeQuery.trim().isNotEmpty && networkPredictions.isNotEmpty;
 
   /// Filters saved, campus, and recent places locally for instant first paint.
   List<PlaceItem> filteredLocalMatches(String query) {
@@ -78,6 +141,17 @@ class LocationSearchState {
         .toList(growable: false);
   }
 
+  /// Network predictions de-duplicated against instant local matches.
+  List<PlaceItem> deduplicatedPredictions(List<PlaceItem> localMatches) {
+    if (networkPredictions.isEmpty) return const [];
+    final localKeys = localMatches
+        .map((p) => p.address.trim().toLowerCase())
+        .toSet();
+    return networkPredictions
+        .where((p) => !localKeys.contains(p.address.trim().toLowerCase()))
+        .toList(growable: false);
+  }
+
   LocationSearchState copyWith({
     LocationField? activeField,
     PlaceItem? pickup,
@@ -90,9 +164,14 @@ class LocationSearchState {
     List<PlaceItem>? recentPlaces,
     PlaceItem? campusPlace,
     bool clearCampus = false,
+    List<PlaceItem>? networkPredictions,
     bool? isLoadingInitial,
     String? initialError,
     bool clearInitialError = false,
+    bool? isSearchingNetwork,
+    bool? isResolvingDetails,
+    String? networkError,
+    bool clearNetworkError = false,
     bool? isLocatingCurrent,
     String? locationNotice,
     bool clearLocationNotice = false,
@@ -106,10 +185,16 @@ class LocationSearchState {
       savedPlaces: savedPlaces ?? this.savedPlaces,
       recentPlaces: recentPlaces ?? this.recentPlaces,
       campusPlace: clearCampus ? null : (campusPlace ?? this.campusPlace),
+      networkPredictions: networkPredictions ?? this.networkPredictions,
       isLoadingInitial: isLoadingInitial ?? this.isLoadingInitial,
       initialError: clearInitialError
           ? null
           : (initialError ?? this.initialError),
+      isSearchingNetwork: isSearchingNetwork ?? this.isSearchingNetwork,
+      isResolvingDetails: isResolvingDetails ?? this.isResolvingDetails,
+      networkError: clearNetworkError
+          ? null
+          : (networkError ?? this.networkError),
       isLocatingCurrent: isLocatingCurrent ?? this.isLocatingCurrent,
       locationNotice: clearLocationNotice
           ? null
@@ -122,10 +207,22 @@ class LocationSearchCubit extends Cubit<LocationSearchState> {
   LocationSearchCubit(
     this._placesRepository, {
     GoogleMapsLocationService? locationService,
+    PlacesAutocompleteClient? autocompleteClient,
     CurrentLocationResolver? currentLocationResolver,
     LocationSearchArgs? initialArgs,
+    Duration debounceDuration = const Duration(milliseconds: 200),
+    String Function()? sessionTokenGenerator,
   }) : _locationService = locationService,
+       _autocompleteClient =
+           autocompleteClient ??
+           (locationService == null
+               ? null
+               : GooglePlacesAutocompleteClient(locationService)),
        _currentLocationResolver = currentLocationResolver,
+       _biasCenter = initialArgs?.biasCenter,
+       _debounceDuration = debounceDuration,
+       _sessionTokenGenerator =
+           sessionTokenGenerator ?? generatePlacesSessionToken,
        super(
          LocationSearchState(
            activeField: initialArgs?.initialField ?? LocationField.destination,
@@ -139,7 +236,21 @@ class LocationSearchCubit extends Cubit<LocationSearchState> {
 
   final PlacesRepository _placesRepository;
   final GoogleMapsLocationService? _locationService;
+  final PlacesAutocompleteClient? _autocompleteClient;
   final CurrentLocationResolver? _currentLocationResolver;
+  final LatLng? _biasCenter;
+  final Duration _debounceDuration;
+  final String Function() _sessionTokenGenerator;
+
+  Timer? _debounceTimer;
+  int _searchSequence = 0;
+  String? _sessionToken;
+
+  String _ensureSessionToken() => _sessionToken ??= _sessionTokenGenerator();
+
+  void _rotateSessionToken() {
+    _sessionToken = null;
+  }
 
   Future<void> loadInitialPlaces() async {
     emit(state.copyWith(isLoadingInitial: true, clearInitialError: true));
@@ -192,16 +303,31 @@ class LocationSearchCubit extends Cubit<LocationSearchState> {
 
   void setActiveField(LocationField field) {
     if (state.activeField == field) return;
-    emit(state.copyWith(activeField: field, clearLocationNotice: true));
+    _cancelPendingAutocomplete();
+    emit(
+      state.copyWith(
+        activeField: field,
+        networkPredictions: const [],
+        isSearchingNetwork: false,
+        clearNetworkError: true,
+        clearLocationNotice: true,
+      ),
+    );
   }
 
   void onQueryChanged(LocationField field, String value) {
+    final trimmed = value.trim();
     if (field == LocationField.pickup) {
       emit(
         state.copyWith(
           activeField: LocationField.pickup,
           pickupQuery: value,
-          clearPickup: value.trim().isEmpty,
+          clearPickup: trimmed.isEmpty,
+          networkPredictions: trimmed.isEmpty
+              ? const []
+              : state.networkPredictions,
+          isSearchingNetwork: trimmed.isNotEmpty && _autocompleteClient != null,
+          clearNetworkError: true,
           clearLocationNotice: true,
         ),
       );
@@ -210,15 +336,121 @@ class LocationSearchCubit extends Cubit<LocationSearchState> {
         state.copyWith(
           activeField: LocationField.destination,
           destinationQuery: value,
-          clearDestination: value.trim().isEmpty,
+          clearDestination: trimmed.isEmpty,
+          networkPredictions: trimmed.isEmpty
+              ? const []
+              : state.networkPredictions,
+          isSearchingNetwork: trimmed.isNotEmpty && _autocompleteClient != null,
+          clearNetworkError: true,
           clearLocationNotice: true,
+        ),
+      );
+    }
+
+    _scheduleAutocomplete(trimmed);
+  }
+
+  void clearField(LocationField field) {
+    onQueryChanged(field, '');
+  }
+
+  void retrySearch() {
+    final query = state.activeQuery.trim();
+    if (query.isEmpty) return;
+    emit(state.copyWith(isSearchingNetwork: true, clearNetworkError: true));
+    _executeAutocomplete(query);
+  }
+
+  void _cancelPendingAutocomplete() {
+    _debounceTimer?.cancel();
+    _debounceTimer = null;
+    _searchSequence++;
+    _autocompleteClient?.cancelInFlight();
+  }
+
+  void _scheduleAutocomplete(String trimmedQuery) {
+    _cancelPendingAutocomplete();
+    if (trimmedQuery.isEmpty || _autocompleteClient == null) return;
+
+    final sequence = _searchSequence;
+    _debounceTimer = Timer(_debounceDuration, () {
+      if (isClosed || sequence != _searchSequence) return;
+      _executeAutocomplete(trimmedQuery, expectedSequence: sequence);
+    });
+  }
+
+  Future<void> _executeAutocomplete(
+    String query, {
+    int? expectedSequence,
+  }) async {
+    final client = _autocompleteClient;
+    if (client == null) return;
+    final sequence = expectedSequence ?? ++_searchSequence;
+    final token = _ensureSessionToken();
+
+    try {
+      final predictions = await client.autocomplete(
+        query,
+        sessionToken: token,
+        biasCenter: _biasCenter,
+      );
+      if (isClosed || sequence != _searchSequence) return;
+      emit(
+        state.copyWith(
+          networkPredictions: predictions,
+          isSearchingNetwork: false,
+          clearNetworkError: true,
+        ),
+      );
+    } catch (e) {
+      if (isClosed || sequence != _searchSequence) return;
+      emit(
+        state.copyWith(
+          networkPredictions: const [],
+          isSearchingNetwork: false,
+          networkError: _friendlyError(e),
         ),
       );
     }
   }
 
-  void clearField(LocationField field) {
-    onQueryChanged(field, '');
+  /// Resolves Place Details ONLY when selecting an autocomplete prediction,
+  /// using the active session token, then rotates the session token.
+  Future<LocationSearchResult?> selectPlaceAsync(PlaceItem place) async {
+    _cancelPendingAutocomplete();
+
+    var resolved = place;
+    final client = _autocompleteClient;
+    if (place.source == PlaceSource.autocomplete &&
+        !place.hasCoordinates &&
+        place.placeId != null &&
+        client != null) {
+      emit(state.copyWith(isResolvingDetails: true, clearNetworkError: true));
+      final token = _ensureSessionToken();
+      try {
+        final detailed = await client.fetchDetails(
+          place.placeId!,
+          sessionToken: token,
+          fallbackLabel: place.label,
+          fallbackAddress: place.address,
+        );
+        if (detailed != null) {
+          resolved = detailed;
+        }
+      } catch (_) {
+        // Keep the prediction label/address if details fail transiently.
+      } finally {
+        _rotateSessionToken();
+        if (!isClosed) {
+          emit(state.copyWith(isResolvingDetails: false));
+        }
+      }
+    } else if (place.source == PlaceSource.autocomplete) {
+      _rotateSessionToken();
+    }
+
+    if (isClosed) return null;
+    return selectPlace(resolved);
   }
 
   /// Applies [place] to the active field. Returns a completed
@@ -233,6 +465,9 @@ class LocationSearchCubit extends Cubit<LocationSearchState> {
           activeField: nextDest == null
               ? LocationField.destination
               : LocationField.pickup,
+          networkPredictions: const [],
+          isSearchingNetwork: false,
+          clearNetworkError: true,
           clearLocationNotice: true,
         ),
       );
@@ -249,6 +484,9 @@ class LocationSearchCubit extends Cubit<LocationSearchState> {
           activeField: nextPickup == null
               ? LocationField.pickup
               : LocationField.destination,
+          networkPredictions: const [],
+          isSearchingNetwork: false,
+          clearNetworkError: true,
           clearLocationNotice: true,
         ),
       );
@@ -260,6 +498,7 @@ class LocationSearchCubit extends Cubit<LocationSearchState> {
   }
 
   Future<LocationSearchResult?> useCurrentLocation() async {
+    _cancelPendingAutocomplete();
     emit(state.copyWith(isLocatingCurrent: true, clearLocationNotice: true));
 
     final outcome = _currentLocationResolver != null
@@ -349,6 +588,12 @@ class LocationSearchCubit extends Cubit<LocationSearchState> {
         text.contains('offline')) {
       return 'You are offline. Reconnect to book or message.';
     }
-    return 'Could not load saved places right now. Please try again.';
+    return 'Could not search places right now. Please try again.';
+  }
+
+  @override
+  Future<void> close() {
+    _cancelPendingAutocomplete();
+    return super.close();
   }
 }

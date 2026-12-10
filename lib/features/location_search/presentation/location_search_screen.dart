@@ -94,9 +94,10 @@ class _LocationSearchScreenState extends State<LocationSearchScreen> {
     }
   }
 
-  void _handlePlaceTap(PlaceItem place) {
+  Future<void> _handlePlaceTap(PlaceItem place) async {
     final cubit = context.read<LocationSearchCubit>();
-    final result = cubit.selectPlace(place);
+    final result = await cubit.selectPlaceAsync(place);
+    if (!mounted) return;
     if (result != null) {
       _finish(result);
       return;
@@ -181,6 +182,8 @@ class _LocationSearchScreenState extends State<LocationSearchScreen> {
                       .clearField(LocationField.destination),
                   onChipTap: _handlePlaceTap,
                 ),
+                if (state.isResolvingDetails)
+                  const LinearProgressIndicator(minHeight: 2),
                 Expanded(child: _buildResultsList(context, state)),
                 _ChooseOnMapFooter(onTap: _handleChooseOnMap),
               ],
@@ -226,6 +229,7 @@ class _LocationSearchScreenState extends State<LocationSearchScreen> {
     }
 
     final localMatches = state.filteredLocalMatches(query);
+    final networkMatches = state.deduplicatedPredictions(localMatches);
     final showSections = query.isEmpty;
 
     return ListView(
@@ -291,18 +295,55 @@ class _LocationSearchScreenState extends State<LocationSearchScreen> {
               actionLabel: 'Choose on map',
               onAction: _handleChooseOnMap,
             ),
-        ] else if (localMatches.isNotEmpty) ...[
-          const _SectionHeading(label: 'Matching places'),
-          const SizedBox(height: StitchSpace.xs),
-          for (final place in localMatches)
-            _PlaceRow(place: place, onTap: () => _handlePlaceTap(place)),
-        ] else
-          EmptyState(
-            title: 'No matching places',
-            message: 'Try a different address or pick a spot on the map.',
-            actionLabel: 'Choose on map',
-            onAction: _handleChooseOnMap,
-          ),
+        ] else ...[
+          if (localMatches.isNotEmpty) ...[
+            const _SectionHeading(label: 'Saved & recent matches'),
+            const SizedBox(height: StitchSpace.xs),
+            for (final place in localMatches)
+              _PlaceRow(place: place, onTap: () => _handlePlaceTap(place)),
+            const SizedBox(height: StitchSpace.md),
+          ],
+          if (state.isSearchingNetwork) ...[
+            const _SectionHeading(label: 'Search suggestions'),
+            const SizedBox(height: StitchSpace.xs),
+            const SkeletonBox(height: 48, semanticLabel: 'Searching places'),
+            const SizedBox(height: StitchSpace.sm),
+            const SkeletonBox(height: 48),
+          ] else if (state.networkError != null) ...[
+            ErrorState(
+              title: 'Search unavailable',
+              message: state.networkError!,
+              actionLabel: 'Retry',
+              onRetry: () => context.read<LocationSearchCubit>().retrySearch(),
+            ),
+          ] else if (networkMatches.isNotEmpty) ...[
+            const _SectionHeading(label: 'Search suggestions'),
+            const SizedBox(height: StitchSpace.xs),
+            for (final place in networkMatches)
+              _PlaceRow(place: place, onTap: () => _handlePlaceTap(place)),
+            if (state.showGoogleAttribution) ...[
+              const SizedBox(height: StitchSpace.md),
+              Align(
+                alignment: Alignment.centerRight,
+                child: Semantics(
+                  label: 'Powered by Google',
+                  child: Text(
+                    'Powered by Google',
+                    style: StitchText.caption.copyWith(
+                      color: palette[StitchColor.onSurfaceVariant],
+                    ),
+                  ),
+                ),
+              ),
+            ],
+          ] else if (localMatches.isEmpty)
+            EmptyState(
+              title: 'No matching places',
+              message: 'Try a different address or pick a spot on the map.',
+              actionLabel: 'Choose on map',
+              onAction: _handleChooseOnMap,
+            ),
+        ],
       ],
     );
   }

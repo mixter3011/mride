@@ -1,5 +1,6 @@
 import 'dart:async';
 import 'dart:convert';
+import 'dart:math';
 import 'dart:ui';
 
 import 'package:flutter/foundation.dart';
@@ -8,13 +9,282 @@ import 'package:google_maps_flutter/google_maps_flutter.dart';
 import 'package:http/http.dart' as http;
 
 import 'package:mride/core/services/location_cache.dart';
+import 'package:mride/features/location_search/domain/place_item.dart';
+
+/// Generates an RFC 4122 v4 session token for Google Places Autocomplete
+/// billing sessions without adding a third-party UUID package.
+String generatePlacesSessionToken([Random? random]) {
+  final rng = random ?? Random.secure();
+  final bytes = List<int>.generate(16, (_) => rng.nextInt(256));
+  bytes[6] = (bytes[6] & 0x0f) | 0x40;
+  bytes[8] = (bytes[8] & 0x3f) | 0x80;
+
+  String hex(int start, int end) => bytes
+      .sublist(start, end)
+      .map((b) => b.toRadixString(16).padLeft(2, '0'))
+      .join();
+
+  return '${hex(0, 4)}-${hex(4, 6)}-${hex(6, 8)}-${hex(8, 10)}-${hex(10, 16)}';
+}
 
 class GoogleMapsLocationService {
   static const String _baseUrl = 'https://maps.googleapis.com/maps/api';
-  static final String _apiKey = dotenv.env['GOOGLE_MAPS_API_KEY'] ?? '';
+  static const String _placesV1Url = 'https://places.googleapis.com/v1';
+  static const LatLng _ncrBiasCenter = LatLng(28.4089, 77.3178);
+  static String get _apiKey =>
+      dotenv.isInitialized ? (dotenv.env['GOOGLE_MAPS_API_KEY'] ?? '') : '';
 
   final LocationCacheService _cacheService = LocationCacheService();
   Timer? _debounceTimer;
+  http.Client? _activeAutocompleteClient;
+
+  /// Cancels any in-flight Places Autocomplete HTTP request.
+  void cancelInFlightAutocomplete() {
+    _activeAutocompleteClient?.close();
+    _activeAutocompleteClient = null;
+  }
+
+  /// Queries Google Places Autocomplete (New) biased to Faridabad/NCR using
+  /// [sessionToken]. Falls back to legacy Autocomplete if Places (New) is not
+  /// enabled on the project key. Never calls Place Details for predictions.
+  Future<List<PlaceItem>> autocompletePlaces(
+    String query, {
+    required String sessionToken,
+    LatLng? biasCenter,
+    http.Client? httpClient,
+  }) async {
+    final trimmed = query.trim();
+    if (trimmed.isEmpty) return const [];
+
+    final center = biasCenter ?? _ncrBiasCenter;
+    final ownedClient = httpClient == null;
+    if (ownedClient) {
+      cancelInFlightAutocomplete();
+    }
+    final client = httpClient ?? (_activeAutocompleteClient = http.Client());
+
+    try {
+      final newUri = Uri.parse('$_placesV1Url/places:autocomplete');
+      final response = await client.post(
+        newUri,
+        headers: {
+          'Content-Type': 'application/json',
+          'X-Goog-Api-Key': _apiKey,
+          'X-Goog-FieldMask':
+              'suggestions.placePrediction.placeId,'
+              'suggestions.placePrediction.text.text,'
+              'suggestions.placePrediction.structuredFormat.mainText.text,'
+              'suggestions.placePrediction.structuredFormat.secondaryText.text',
+        },
+        body: jsonEncode({
+          'input': trimmed,
+          'sessionToken': sessionToken,
+          'includedRegionCodes': ['in'],
+          'locationBias': {
+            'circle': {
+              'center': {
+                'latitude': center.latitude,
+                'longitude': center.longitude,
+              },
+              'radius': 35000.0,
+            },
+          },
+        }),
+      );
+
+      if (response.statusCode == 200) {
+        final data = jsonDecode(response.body) as Map<String, dynamic>;
+        final suggestions = data['suggestions'] as List<dynamic>? ?? const [];
+        return suggestions
+            .whereType<Map<String, dynamic>>()
+            .map((entry) => entry['placePrediction'])
+            .whereType<Map<String, dynamic>>()
+            .map((pred) {
+              final placeId = (pred['placeId'] as String?) ?? '';
+              final structured =
+                  pred['structuredFormat'] as Map<String, dynamic>?;
+              final mainText =
+                  ((structured?['mainText'] as Map<String, dynamic>?)?['text']
+                      as String?) ??
+                  ((pred['text'] as Map<String, dynamic>?)?['text']
+                      as String?) ??
+                  '';
+              final secondaryText =
+                  ((structured?['secondaryText']
+                          as Map<String, dynamic>?)?['text']
+                      as String?) ??
+                  '';
+              final fullText =
+                  ((pred['text'] as Map<String, dynamic>?)?['text']
+                      as String?) ??
+                  [
+                    mainText,
+                    secondaryText,
+                  ].where((s) => s.isNotEmpty).join(', ');
+              return PlaceItem(
+                placeId: placeId,
+                label: mainText,
+                address: fullText,
+                source: PlaceSource.autocomplete,
+              );
+            })
+            .where((p) => (p.placeId ?? '').isNotEmpty && p.label.isNotEmpty)
+            .toList(growable: false);
+      }
+
+      if (response.statusCode == 403 || response.statusCode == 404) {
+        return _autocompleteLegacy(
+          trimmed,
+          sessionToken: sessionToken,
+          center: center,
+          client: client,
+        );
+      }
+
+      throw Exception('Places autocomplete failed (${response.statusCode})');
+    } finally {
+      if (ownedClient && identical(_activeAutocompleteClient, client)) {
+        client.close();
+        _activeAutocompleteClient = null;
+      }
+    }
+  }
+
+  Future<List<PlaceItem>> _autocompleteLegacy(
+    String query, {
+    required String sessionToken,
+    required LatLng center,
+    required http.Client client,
+  }) async {
+    final uri = Uri.parse(
+      '$_baseUrl/place/autocomplete/json'
+      '?input=${Uri.encodeComponent(query)}'
+      '&sessiontoken=${Uri.encodeComponent(sessionToken)}'
+      '&location=${center.latitude},${center.longitude}'
+      '&radius=35000'
+      '&components=country:in'
+      '&key=$_apiKey',
+    );
+    final response = await client.get(uri);
+    if (response.statusCode != 200) {
+      throw Exception('Legacy autocomplete failed (${response.statusCode})');
+    }
+    final data = jsonDecode(response.body) as Map<String, dynamic>;
+    final status = data['status'] as String? ?? '';
+    if (status == 'ZERO_RESULTS') return const [];
+    if (status != 'OK') {
+      throw Exception('Legacy autocomplete status: $status');
+    }
+
+    final predictions = data['predictions'] as List<dynamic>? ?? const [];
+    return predictions
+        .whereType<Map<String, dynamic>>()
+        .map((pred) {
+          final formatting =
+              pred['structured_formatting'] as Map<String, dynamic>?;
+          final mainText =
+              (formatting?['main_text'] as String?) ??
+              (pred['description'] as String?) ??
+              '';
+          final description = (pred['description'] as String?) ?? mainText;
+          return PlaceItem(
+            placeId: (pred['place_id'] as String?) ?? '',
+            label: mainText,
+            address: description,
+            source: PlaceSource.autocomplete,
+          );
+        })
+        .where((p) => (p.placeId ?? '').isNotEmpty && p.label.isNotEmpty)
+        .toList(growable: false);
+  }
+
+  /// Fetches Place Details (coordinates + formatted address) ONLY when the user
+  /// selects a prediction, completing the Places billing session.
+  Future<PlaceItem?> fetchPlaceDetails(
+    String placeId, {
+    required String sessionToken,
+    String? fallbackLabel,
+    String? fallbackAddress,
+    http.Client? httpClient,
+  }) async {
+    final client = httpClient ?? http.Client();
+    try {
+      final uri = Uri.parse(
+        '$_placesV1Url/places/${Uri.encodeComponent(placeId)}'
+        '?sessionToken=${Uri.encodeComponent(sessionToken)}',
+      );
+      final response = await client.get(
+        uri,
+        headers: {
+          'X-Goog-Api-Key': _apiKey,
+          'X-Goog-FieldMask': 'id,displayName,formattedAddress,location',
+        },
+      );
+      if (response.statusCode == 200) {
+        final data = jsonDecode(response.body) as Map<String, dynamic>;
+        final loc = data['location'] as Map<String, dynamic>?;
+        final lat = (loc?['latitude'] as num?)?.toDouble();
+        final lng = (loc?['longitude'] as num?)?.toDouble();
+        final displayName =
+            ((data['displayName'] as Map<String, dynamic>?)?['text']
+                as String?) ??
+            fallbackLabel ??
+            '';
+        final formatted =
+            (data['formattedAddress'] as String?) ?? fallbackAddress ?? '';
+        return PlaceItem(
+          placeId: placeId,
+          label: displayName.isNotEmpty ? displayName : formatted,
+          address: formatted.isNotEmpty ? formatted : displayName,
+          latitude: lat,
+          longitude: lng,
+          source: PlaceSource.autocomplete,
+        );
+      }
+
+      if (response.statusCode == 403 || response.statusCode == 404) {
+        final legacyUri = Uri.parse(
+          '$_baseUrl/place/details/json'
+          '?place_id=${Uri.encodeComponent(placeId)}'
+          '&sessiontoken=${Uri.encodeComponent(sessionToken)}'
+          '&fields=geometry,formatted_address,name'
+          '&key=$_apiKey',
+        );
+        final legacyResp = await client.get(legacyUri);
+        if (legacyResp.statusCode == 200) {
+          final data = jsonDecode(legacyResp.body) as Map<String, dynamic>;
+          if (data['status'] == 'OK' &&
+              data['result'] is Map<String, dynamic>) {
+            final result = data['result'] as Map<String, dynamic>;
+            final loc =
+                (result['geometry'] as Map<String, dynamic>?)?['location']
+                    as Map<String, dynamic>?;
+            final name = (result['name'] as String?) ?? fallbackLabel ?? '';
+            final formatted =
+                (result['formatted_address'] as String?) ??
+                fallbackAddress ??
+                '';
+            return PlaceItem(
+              placeId: placeId,
+              label: name.isNotEmpty ? name : formatted,
+              address: formatted.isNotEmpty ? formatted : name,
+              latitude: (loc?['lat'] as num?)?.toDouble(),
+              longitude: (loc?['lng'] as num?)?.toDouble(),
+              source: PlaceSource.autocomplete,
+            );
+          }
+        }
+      }
+      return null;
+    } catch (e) {
+      debugPrint('Place details error: $e');
+      return null;
+    } finally {
+      if (httpClient == null) {
+        client.close();
+      }
+    }
+  }
 
   Future<List<LocationSuggestion>> searchLocations(String query) async {
     if (query.trim().isEmpty) return [];
@@ -370,5 +640,6 @@ class GoogleMapsLocationService {
 
   void dispose() {
     _debounceTimer?.cancel();
+    cancelInFlightAutocomplete();
   }
 }
