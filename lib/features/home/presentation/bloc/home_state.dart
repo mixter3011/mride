@@ -18,6 +18,9 @@ class HomeLoaded extends HomeState {
   final String currentUserId;
   final List<RideData> searchResults;
   final bool isSearchMode;
+  final int? selectedRideId;
+  final String? pickupLabel;
+  final bool ridesRefreshFailed;
 
   HomeLoaded({
     required this.user,
@@ -29,7 +32,40 @@ class HomeLoaded extends HomeState {
     required this.currentUserId,
     this.searchResults = const [],
     this.isSearchMode = false,
+    this.selectedRideId,
+    this.pickupLabel,
+    this.ridesRefreshFailed = false,
   });
+
+  HomeLoaded copyWith({
+    Set<Marker>? markers,
+    Set<Polyline>? polylines,
+    List<RideData>? nearbyRides,
+    List<RideData>? joinedRides,
+    List<RideData>? searchResults,
+    bool? isSearchMode,
+    int? selectedRideId,
+    bool clearSelectedRide = false,
+    String? pickupLabel,
+    bool? ridesRefreshFailed,
+  }) {
+    return HomeLoaded(
+      user: user,
+      userLocation: userLocation,
+      markers: markers ?? this.markers,
+      polylines: polylines ?? this.polylines,
+      nearbyRides: nearbyRides ?? this.nearbyRides,
+      joinedRides: joinedRides ?? this.joinedRides,
+      currentUserId: currentUserId,
+      searchResults: searchResults ?? this.searchResults,
+      isSearchMode: isSearchMode ?? this.isSearchMode,
+      selectedRideId: clearSelectedRide
+          ? null
+          : (selectedRideId ?? this.selectedRideId),
+      pickupLabel: pickupLabel ?? this.pickupLabel,
+      ridesRefreshFailed: ridesRefreshFailed ?? this.ridesRefreshFailed,
+    );
+  }
 }
 
 class HomeError extends HomeState {

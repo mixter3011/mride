@@ -6,6 +6,18 @@ import 'package:mride/features/home/presentation/bloc/home_cubit.dart';
 import 'package:mride/features/rides/presentation/components/ride_card.dart';
 import 'package:url_launcher/url_launcher.dart';
 
+/// Opens the legacy ride details sheet (restyled by F09).
+void showHomeRideDetails(
+  BuildContext context,
+  RideData ride, {
+  required bool isJoined,
+}) {
+  const GreetingComponent(
+    userName: '',
+    nearbyRides: [],
+  )._showRideDetails(context, ride, isJoined);
+}
+
 class GreetingComponent extends StatelessWidget {
   final String userName;
   final List<RideData> nearbyRides;

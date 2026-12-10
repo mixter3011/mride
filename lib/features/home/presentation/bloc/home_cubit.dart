@@ -3,6 +3,7 @@ import 'dart:math' as math;
 import 'package:flutter/material.dart';
 import 'package:flutter_bloc/flutter_bloc.dart';
 import 'package:google_maps_flutter/google_maps_flutter.dart';
+import 'package:mride/core/services/location.dart';
 import 'package:mride/core/services/ride.dart';
 import 'package:mride/features/home/domain/entities/user_entity.dart';
 import 'package:mride/features/home/domain/repositories/user_repository.dart';
@@ -14,6 +15,7 @@ class HomeCubit extends Cubit<HomeState> {
   final UserRepository _userRepository;
   final RideService _rideService;
   final NotificationRepository _notificationRepository;
+  final GoogleMapsLocationService? _locationService;
   final MapCacheService _mapCacheService = MapCacheService();
   GoogleMapController? _mapController;
   int _unreadNotificationCount = 0;
@@ -23,8 +25,10 @@ class HomeCubit extends Cubit<HomeState> {
   HomeCubit(
     this._userRepository,
     this._rideService,
-    this._notificationRepository,
-  ) : super(HomeInitial());
+    this._notificationRepository, {
+    GoogleMapsLocationService? locationService,
+  }) : _locationService = locationService,
+       super(HomeInitial());
 
   GoogleMapController? get mapController => _mapController;
 
@@ -35,6 +39,11 @@ class HomeCubit extends Cubit<HomeState> {
     }
   }
 
+  HomeLoaded? get _loaded {
+    final current = state;
+    return current is HomeLoaded ? current : null;
+  }
+
   void setMapController(GoogleMapController controller) {
     _mapController = controller;
     _loadCachedMapStyle();
@@ -43,48 +52,19 @@ class HomeCubit extends Cubit<HomeState> {
 
   void updateUnreadNotificationCount(int count) {
     _unreadNotificationCount = count;
-    debugPrint('🔢 Updated unread count to: $count');
-
-    if (state is HomeLoaded && !isClosed) {
-      final currentState = state as HomeLoaded;
-      emit(
-        HomeLoaded(
-          user: currentState.user,
-          userLocation: currentState.userLocation,
-          markers: currentState.markers,
-          polylines: currentState.polylines,
-          nearbyRides: currentState.nearbyRides,
-          joinedRides: currentState.joinedRides,
-          currentUserId: currentState.currentUserId,
-          searchResults: currentState.searchResults,
-          isSearchMode: currentState.isSearchMode,
-        ),
-      );
+    final current = _loaded;
+    if (current != null) {
+      emit(current.copyWith());
     }
   }
 
   Future<void> refreshUnreadCount() async {
     if (isClosed) return;
     try {
-      final dynamic response = await _notificationRepository.getUnreadCount();
-      debugPrint('📱 Raw unread count response: $response');
-
-      int count = 0;
-      if (response is Map<String, dynamic>) {
-        final dynamic data = response['data'];
-        if (data is Map<String, dynamic> && data['unread_count'] is int) {
-          count = data['unread_count'] as int;
-        } else if (response['unread_count'] is int) {
-          count = response['unread_count'] as int;
-        }
-      } else if (response is int) {
-        count = response;
-      }
-
-      debugPrint('📱 Parsed unread count: $count');
+      final count = await _notificationRepository.getUnreadCount();
       updateUnreadNotificationCount(count);
     } catch (e) {
-      debugPrint('⚠️ Failed to refresh unread count: $e');
+      debugPrint('Failed to refresh unread count: $e');
     }
   }
 
@@ -99,15 +79,10 @@ class HomeCubit extends Cubit<HomeState> {
           ? LatLng(user.latitude!, user.longitude!)
           : const LatLng(28.4089, 77.3178);
 
-      const initialZoom = 14.0;
-
-      final markers = <Marker>{};
-      final polylines = <Polyline>{};
-
       if (_mapController != null) {
         final initialCameraPosition = CameraPosition(
           target: userLocation,
-          zoom: initialZoom,
+          zoom: 14.0,
         );
         await _mapController!.animateCamera(
           CameraUpdate.newCameraPosition(initialCameraPosition),
@@ -115,10 +90,13 @@ class HomeCubit extends Cubit<HomeState> {
         await _mapCacheService.cacheCameraPosition(initialCameraPosition);
       }
 
+      var ridesRefreshFailed = false;
       List<RideData> joinedRides = [];
       try {
         joinedRides = await _rideService.getMyRides();
-      } catch (e) {}
+      } catch (e) {
+        ridesRefreshFailed = true;
+      }
 
       List<RideData> nearbyRides = [];
       try {
@@ -126,153 +104,125 @@ class HomeCubit extends Cubit<HomeState> {
           userLocation,
           currentUser: user,
         );
-
-        nearbyRides = allNearbyRides.where((rideData) {
-          return !joinedRides.any(
-            (joinedRide) => joinedRide.ride.id == rideData.ride.id,
-          );
-        }).toList();
-      } catch (e) {}
+        nearbyRides = _withoutJoined(allNearbyRides, joinedRides);
+      } catch (e) {
+        ridesRefreshFailed = true;
+      }
 
       await refreshUnreadCount();
 
-      if (!isClosed) {
-        emit(
-          HomeLoaded(
-            user: user,
-            userLocation: userLocation,
-            markers: markers,
-            polylines: polylines,
-            nearbyRides: nearbyRides,
-            joinedRides: joinedRides,
-            currentUserId: user.id,
-            searchResults: [],
-            isSearchMode: false,
-          ),
-        );
-      }
+      emit(
+        HomeLoaded(
+          user: user,
+          userLocation: userLocation,
+          markers: <Marker>{},
+          polylines: <Polyline>{},
+          nearbyRides: nearbyRides,
+          joinedRides: joinedRides,
+          currentUserId: user.id,
+          ridesRefreshFailed: ridesRefreshFailed,
+        ),
+      );
+      _loadPickupLabel(userLocation);
     } catch (e) {
-      if (!isClosed) {
-        emit(HomeError(e.toString()));
-      }
+      emit(HomeError(e.toString()));
     }
   }
 
-  Future<void> searchRidesByText(String from, String to) async {
-    if (state is! HomeLoaded) return;
+  Future<void> _loadPickupLabel(LatLng location) async {
+    final service = _locationService;
+    if (service == null) return;
+    final label = await service.reverseGeocode(location);
+    final current = _loaded;
+    if (label != null && label.isNotEmpty && current != null) {
+      emit(current.copyWith(pickupLabel: label));
+    }
+  }
 
-    final currentState = state as HomeLoaded;
+  List<RideData> _withoutJoined(List<RideData> all, List<RideData> joined) {
+    return all
+        .where((r) => !joined.any((j) => j.ride.id == r.ride.id))
+        .toList();
+  }
+
+  Future<void> searchRidesByText(String from, String to) async {
+    final current = _loaded;
+    if (current == null) return;
 
     try {
-      debugPrint('🔍 Searching rides: from=$from, to=$to');
-
       final searchResults = await _rideService.searchRidesByText(
         from: from,
         to: to,
-        currentUserId: currentState.currentUserId,
+        currentUserId: current.currentUserId,
       );
-
-      debugPrint('🔍 Search results count: ${searchResults.length}');
-
-      if (!isClosed) {
-        emit(
-          HomeLoaded(
-            user: currentState.user,
-            userLocation: currentState.userLocation,
-            markers: currentState.markers,
-            polylines: currentState.polylines,
-            nearbyRides: currentState.nearbyRides,
-            joinedRides: currentState.joinedRides,
-            currentUserId: currentState.currentUserId,
-            searchResults: searchResults,
-            isSearchMode: true,
-          ),
-        );
-      }
+      emit(current.copyWith(searchResults: searchResults, isSearchMode: true));
     } catch (e) {
-      debugPrint('❌ Search error: $e');
-      if (!isClosed) {
-        emit(
-          HomeLoaded(
-            user: currentState.user,
-            userLocation: currentState.userLocation,
-            markers: currentState.markers,
-            polylines: currentState.polylines,
-            nearbyRides: currentState.nearbyRides,
-            joinedRides: currentState.joinedRides,
-            currentUserId: currentState.currentUserId,
-            searchResults: [],
-            isSearchMode: true,
-          ),
-        );
-      }
+      debugPrint('Search error: $e');
+      emit(current.copyWith(searchResults: [], isSearchMode: true));
     }
   }
 
   void clearSearch() {
-    if (state is! HomeLoaded) return;
-
-    final currentState = state as HomeLoaded;
-
-    emit(
-      HomeLoaded(
-        user: currentState.user,
-        userLocation: currentState.userLocation,
-        markers: currentState.markers,
-        polylines: currentState.polylines,
-        nearbyRides: currentState.nearbyRides,
-        joinedRides: currentState.joinedRides,
-        currentUserId: currentState.currentUserId,
-        searchResults: [],
-        isSearchMode: false,
-      ),
-    );
+    final current = _loaded;
+    if (current == null) return;
+    emit(current.copyWith(searchResults: [], isSearchMode: false));
   }
 
   Future<void> refreshRides() async {
-    if (state is! HomeLoaded) return;
-
-    final currentState = state as HomeLoaded;
+    final current = _loaded;
+    if (current == null) return;
 
     try {
-      final joinedRidesFuture = _rideService.getMyRides();
-      final nearbyRidesFuture = _fetchNearbyRides(
-        currentState.userLocation,
-        currentUser: currentState.user,
-      );
-
+      var failed = false;
       final results = await Future.wait([
-        joinedRidesFuture.catchError((e) => <RideData>[]),
-        nearbyRidesFuture.catchError((e) => <RideData>[]),
+        _rideService.getMyRides().catchError((e) {
+          failed = true;
+          return <RideData>[];
+        }),
+        _fetchNearbyRides(
+          current.userLocation,
+          currentUser: current.user,
+        ).catchError((e) {
+          failed = true;
+          return <RideData>[];
+        }),
       ]);
 
       final joinedRides = results[0];
-      final allNearbyRides = results[1];
-
-      final nearbyRides = allNearbyRides.where((rideData) {
-        return !joinedRides.any(
-          (joinedRide) => joinedRide.ride.id == rideData.ride.id,
-        );
-      }).toList();
+      final nearbyRides = _withoutJoined(results[1], joinedRides);
 
       await refreshUnreadCount();
 
-      if (!isClosed) {
-        emit(
-          HomeLoaded(
-            user: currentState.user,
-            userLocation: currentState.userLocation,
-            markers: currentState.markers,
-            polylines: currentState.polylines,
-            nearbyRides: nearbyRides,
-            joinedRides: joinedRides,
-            currentUserId: currentState.currentUserId,
-            searchResults: currentState.searchResults,
-            isSearchMode: currentState.isSearchMode,
-          ),
-        );
-      }
-    } catch (e) {}
+      final latest = _loaded ?? current;
+      emit(
+        latest.copyWith(
+          nearbyRides: nearbyRides,
+          joinedRides: joinedRides,
+          ridesRefreshFailed: failed,
+        ),
+      );
+    } catch (_) {}
+  }
+
+  /// Joins a ride through the existing [RideService] and refreshes the lists.
+  /// Returns true on success.
+  Future<bool> joinRide(int rideId) async {
+    final success = await _rideService.joinRide(rideId);
+    if (success) {
+      await refreshRides();
+    }
+    return success;
+  }
+
+  void selectRide(int? rideId) {
+    final current = _loaded;
+    if (current == null) return;
+    if (current.selectedRideId == rideId) return;
+    emit(
+      rideId == null
+          ? current.copyWith(clearSelectedRide: true)
+          : current.copyWith(selectedRideId: rideId),
+    );
   }
 
   Future<List<RideData>> _fetchNearbyRides(
@@ -308,42 +258,26 @@ class HomeCubit extends Cubit<HomeState> {
   }
 
   void toggleUserMarker(bool showUserMarker) {
-    if (state is HomeLoaded) {
-      final currentState = state as HomeLoaded;
-      Set<Marker> updatedMarkers;
+    final current = _loaded;
+    if (current == null) return;
 
-      if (showUserMarker) {
-        updatedMarkers = Set<Marker>.from(currentState.markers);
-        final userMarker = _createUserMarker(
-          currentState.user,
-          currentState.userLocation,
-        ).first;
-        updatedMarkers.removeWhere(
-          (marker) => marker.markerId.value == 'user_location',
-        );
-        updatedMarkers.add(userMarker);
-      } else {
-        updatedMarkers = currentState.markers
-            .where((marker) => marker.markerId.value != 'user_location')
-            .toSet();
-      }
-
-      _mapCacheService.cacheMarkers(updatedMarkers);
-
-      emit(
-        HomeLoaded(
-          user: currentState.user,
-          userLocation: currentState.userLocation,
-          markers: updatedMarkers,
-          polylines: currentState.polylines,
-          nearbyRides: currentState.nearbyRides,
-          joinedRides: currentState.joinedRides,
-          currentUserId: currentState.currentUserId,
-          searchResults: currentState.searchResults,
-          isSearchMode: currentState.isSearchMode,
-        ),
-      );
+    Set<Marker> updatedMarkers;
+    if (showUserMarker) {
+      updatedMarkers = Set<Marker>.from(current.markers);
+      final userMarker = _createUserMarker(
+        current.user,
+        current.userLocation,
+      ).first;
+      updatedMarkers.removeWhere((m) => m.markerId.value == 'user_location');
+      updatedMarkers.add(userMarker);
+    } else {
+      updatedMarkers = current.markers
+          .where((m) => m.markerId.value != 'user_location')
+          .toSet();
     }
+
+    _mapCacheService.cacheMarkers(updatedMarkers);
+    emit(current.copyWith(markers: updatedMarkers));
   }
 
   Future<void> _loadCachedMapStyle() async {
@@ -370,30 +304,21 @@ class HomeCubit extends Cubit<HomeState> {
     try {
       await _userRepository.logout();
       await _mapCacheService.clearMapCache();
-      if (!isClosed) {
-        emit(HomeLoggedOut());
-      }
+      emit(HomeLoggedOut());
     } catch (e) {
-      if (!isClosed) {
-        emit(HomeError('Logout failed: $e'));
-      }
+      emit(HomeError('Logout failed: $e'));
     }
   }
 
   void centerOnUserLocation() {
-    if (state is HomeLoaded) {
-      final loadedState = state as HomeLoaded;
-      final newPosition = CameraPosition(
-        target: loadedState.userLocation,
-        zoom: 16.0,
-      );
-
-      _mapController?.animateCamera(
-        CameraUpdate.newCameraPosition(newPosition),
-      );
-
-      _mapCacheService.cacheCameraPosition(newPosition);
-    }
+    final current = _loaded;
+    if (current == null) return;
+    final newPosition = CameraPosition(
+      target: current.userLocation,
+      zoom: 16.0,
+    );
+    _mapController?.animateCamera(CameraUpdate.newCameraPosition(newPosition));
+    _mapCacheService.cacheCameraPosition(newPosition);
   }
 
   Future<void> updateMapStyle(String style) async {
@@ -404,158 +329,58 @@ class HomeCubit extends Cubit<HomeState> {
   }
 
   Future<void> addMarker(Marker marker) async {
-    if (state is HomeLoaded) {
-      final currentState = state as HomeLoaded;
-      final updatedMarkers = Set<Marker>.from(currentState.markers);
-
-      updatedMarkers.removeWhere(
-        (existingMarker) => existingMarker.markerId == marker.markerId,
-      );
-      updatedMarkers.add(marker);
-
-      await _mapCacheService.cacheMarkers(updatedMarkers);
-
-      emit(
-        HomeLoaded(
-          user: currentState.user,
-          userLocation: currentState.userLocation,
-          markers: updatedMarkers,
-          polylines: currentState.polylines,
-          nearbyRides: currentState.nearbyRides,
-          joinedRides: currentState.joinedRides,
-          currentUserId: currentState.currentUserId,
-          searchResults: currentState.searchResults,
-          isSearchMode: currentState.isSearchMode,
-        ),
-      );
-    }
+    await addMultipleMarkers({marker});
   }
 
   Future<void> removeMarker(String markerId) async {
-    if (state is HomeLoaded) {
-      final currentState = state as HomeLoaded;
-      final updatedMarkers = currentState.markers
-          .where((marker) => marker.markerId.value != markerId)
-          .toSet();
-
-      await _mapCacheService.cacheMarkers(updatedMarkers);
-
-      emit(
-        HomeLoaded(
-          user: currentState.user,
-          userLocation: currentState.userLocation,
-          markers: updatedMarkers,
-          polylines: currentState.polylines,
-          nearbyRides: currentState.nearbyRides,
-          joinedRides: currentState.joinedRides,
-          currentUserId: currentState.currentUserId,
-          searchResults: currentState.searchResults,
-          isSearchMode: currentState.isSearchMode,
-        ),
-      );
-    }
+    final current = _loaded;
+    if (current == null) return;
+    final updated = current.markers
+        .where((m) => m.markerId.value != markerId)
+        .toSet();
+    await _mapCacheService.cacheMarkers(updated);
+    emit(current.copyWith(markers: updated));
   }
 
   void clearRouteMarkers() {
-    if (state is HomeLoaded) {
-      final currentState = state as HomeLoaded;
-      final updatedMarkers = currentState.markers
-          .where(
-            (marker) =>
-                marker.markerId.value != 'departure_location' &&
-                marker.markerId.value != 'destination_location',
-          )
-          .toSet();
-
-      _mapCacheService.cacheMarkers(updatedMarkers);
-
-      emit(
-        HomeLoaded(
-          user: currentState.user,
-          userLocation: currentState.userLocation,
-          markers: updatedMarkers,
-          polylines: currentState.polylines,
-          nearbyRides: currentState.nearbyRides,
-          joinedRides: currentState.joinedRides,
-          currentUserId: currentState.currentUserId,
-          searchResults: currentState.searchResults,
-          isSearchMode: currentState.isSearchMode,
-        ),
-      );
-    }
+    final current = _loaded;
+    if (current == null) return;
+    final updated = current.markers
+        .where(
+          (m) =>
+              m.markerId.value != 'departure_location' &&
+              m.markerId.value != 'destination_location',
+        )
+        .toSet();
+    _mapCacheService.cacheMarkers(updated);
+    emit(current.copyWith(markers: updated));
   }
 
   Future<void> addMultipleMarkers(Set<Marker> markers) async {
-    if (state is HomeLoaded) {
-      final currentState = state as HomeLoaded;
-      final updatedMarkers = Set<Marker>.from(currentState.markers);
-
-      for (final marker in markers) {
-        updatedMarkers.removeWhere(
-          (existingMarker) => existingMarker.markerId == marker.markerId,
-        );
-        updatedMarkers.add(marker);
-      }
-
-      await _mapCacheService.cacheMarkers(updatedMarkers);
-
-      emit(
-        HomeLoaded(
-          user: currentState.user,
-          userLocation: currentState.userLocation,
-          markers: updatedMarkers,
-          polylines: currentState.polylines,
-          nearbyRides: currentState.nearbyRides,
-          joinedRides: currentState.joinedRides,
-          currentUserId: currentState.currentUserId,
-          searchResults: currentState.searchResults,
-          isSearchMode: currentState.isSearchMode,
-        ),
-      );
+    final current = _loaded;
+    if (current == null) return;
+    final updated = Set<Marker>.from(current.markers);
+    for (final marker in markers) {
+      updated.removeWhere((m) => m.markerId == marker.markerId);
+      updated.add(marker);
     }
+    await _mapCacheService.cacheMarkers(updated);
+    emit((_loaded ?? current).copyWith(markers: updated));
   }
 
   Future<void> addPolyline(Polyline polyline) async {
-    if (state is HomeLoaded) {
-      final currentState = state as HomeLoaded;
-      final updatedPolylines = Set<Polyline>.from(currentState.polylines);
-
-      updatedPolylines.removeWhere((poly) => poly.polylineId.value == 'route');
-      updatedPolylines.add(polyline);
-
-      emit(
-        HomeLoaded(
-          user: currentState.user,
-          userLocation: currentState.userLocation,
-          markers: currentState.markers,
-          polylines: updatedPolylines,
-          nearbyRides: currentState.nearbyRides,
-          joinedRides: currentState.joinedRides,
-          currentUserId: currentState.currentUserId,
-          searchResults: currentState.searchResults,
-          isSearchMode: currentState.isSearchMode,
-        ),
-      );
-    }
+    final current = _loaded;
+    if (current == null) return;
+    final updated = Set<Polyline>.from(current.polylines)
+      ..removeWhere((p) => p.polylineId.value == 'route')
+      ..add(polyline);
+    emit(current.copyWith(polylines: updated));
   }
 
   void clearPolylines() {
-    if (state is HomeLoaded) {
-      final currentState = state as HomeLoaded;
-      emit(
-        HomeLoaded(
-          user: currentState.user,
-          userLocation: currentState.userLocation,
-          markers: currentState.markers,
-          polylines: <Polyline>{},
-          nearbyRides: currentState.nearbyRides,
-          joinedRides: currentState.joinedRides,
-          currentUserId: currentState.currentUserId,
-          searchResults: currentState.searchResults,
-          isSearchMode: currentState.isSearchMode,
-        ),
-      );
-    }
+    final current = _loaded;
+    if (current == null) return;
+    emit(current.copyWith(polylines: <Polyline>{}));
   }
 
   Future<void> showRoute(LatLng start, LatLng end) async {
@@ -576,8 +401,6 @@ class HomeCubit extends Cubit<HomeState> {
     );
 
     await addMultipleMarkers({startMarker, endMarker});
-
-    _calculateDistance(start, end);
 
     final bounds = LatLngBounds(
       southwest: LatLng(
@@ -606,58 +429,35 @@ class HomeCubit extends Cubit<HomeState> {
     }
   }
 
-  double _calculateDistance(LatLng start, LatLng end) {
-    const double earthRadius = 6371;
-
-    final double lat1Rad = start.latitude * (math.pi / 180);
-    final double lat2Rad = end.latitude * (math.pi / 180);
-    final double deltaLatRad =
-        (end.latitude - start.latitude) * (math.pi / 180);
-    final double deltaLngRad =
-        (end.longitude - start.longitude) * (math.pi / 180);
-
-    final double a =
-        math.sin(deltaLatRad / 2) * math.sin(deltaLatRad / 2) +
-        math.cos(lat1Rad) *
-            math.cos(lat2Rad) *
-            math.sin(deltaLngRad / 2) *
-            math.sin(deltaLngRad / 2);
-
-    final double c = 2 * math.atan2(math.sqrt(a), math.sqrt(1 - a));
-    final double distance = earthRadius * c;
-
-    return distance;
-  }
-
   Future<void> fitMarkersInView(Set<String> markerIds) async {
-    if (_mapController == null || state is! HomeLoaded) return;
+    final current = _loaded;
+    if (_mapController == null || current == null) return;
 
-    final currentState = state as HomeLoaded;
-    final relevantMarkers = currentState.markers
-        .where((marker) => markerIds.contains(marker.markerId.value))
+    final relevant = current.markers
+        .where((m) => markerIds.contains(m.markerId.value))
         .toList();
+    if (relevant.length < 2) return;
 
-    if (relevantMarkers.length < 2) return;
+    var minLat = relevant.first.position.latitude;
+    var maxLat = minLat;
+    var minLng = relevant.first.position.longitude;
+    var maxLng = minLng;
 
-    double minLat = relevantMarkers.first.position.latitude;
-    double maxLat = relevantMarkers.first.position.latitude;
-    double minLng = relevantMarkers.first.position.longitude;
-    double maxLng = relevantMarkers.first.position.longitude;
-
-    for (final marker in relevantMarkers) {
+    for (final marker in relevant) {
       minLat = math.min(minLat, marker.position.latitude);
       maxLat = math.max(maxLat, marker.position.latitude);
       minLng = math.min(minLng, marker.position.longitude);
       maxLng = math.max(maxLng, marker.position.longitude);
     }
 
-    final bounds = LatLngBounds(
-      southwest: LatLng(minLat, minLng),
-      northeast: LatLng(maxLat, maxLng),
-    );
-
     await _mapController!.animateCamera(
-      CameraUpdate.newLatLngBounds(bounds, 100.0),
+      CameraUpdate.newLatLngBounds(
+        LatLngBounds(
+          southwest: LatLng(minLat, minLng),
+          northeast: LatLng(maxLat, maxLng),
+        ),
+        100.0,
+      ),
     );
   }
 }

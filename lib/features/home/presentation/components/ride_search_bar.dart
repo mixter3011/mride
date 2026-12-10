@@ -1,20 +1,25 @@
 import 'package:flutter/material.dart';
 import 'package:mride/core/services/location.dart';
+import 'package:mride/core/services/location_cache.dart';
+import 'package:mride/shared/themes/shad_theme.dart';
 
-import '../../../../core/services/location_cache.dart';
-import '../../../../shared/themes/app_colors.dart';
-
+/// Single pickup/destination card shown over the Home map.
+///
+/// Pickup can be prefilled (editable). Suggestions are inline for now; F07
+/// replaces them with a full-screen search page.
 class RideSearchBar extends StatefulWidget {
   final Function(LocationSuggestion pickup, LocationSuggestion destination)?
   onSearch;
   final Function(String from, String to)? onTextSearch;
   final VoidCallback? onFieldsFilled;
+  final String? initialPickup;
 
   const RideSearchBar({
     super.key,
     this.onSearch,
     this.onTextSearch,
     this.onFieldsFilled,
+    this.initialPickup,
   });
 
   @override
@@ -32,12 +37,28 @@ class RideSearchBarState extends State<RideSearchBar> {
   List<LocationSuggestion> _destinationSuggestions = [];
   bool _showPickupSuggestions = false;
   bool _showDestinationSuggestions = false;
+  bool _pickupEdited = false;
 
   @override
   void initState() {
     super.initState();
     _pickupFocus.addListener(_onPickupFocusChange);
     _destinationFocus.addListener(_onDestinationFocusChange);
+    if (widget.initialPickup != null) {
+      _pickupController.text = widget.initialPickup!;
+    }
+  }
+
+  @override
+  void didUpdateWidget(covariant RideSearchBar oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    final label = widget.initialPickup;
+    if (label != null &&
+        label != oldWidget.initialPickup &&
+        !_pickupEdited &&
+        _pickupController.text.trim().isEmpty) {
+      _pickupController.text = label;
+    }
   }
 
   @override
@@ -53,9 +74,7 @@ class RideSearchBarState extends State<RideSearchBar> {
   void _onPickupFocusChange() {
     if (!_pickupFocus.hasFocus) {
       Future.delayed(const Duration(milliseconds: 200), () {
-        if (mounted) {
-          setState(() => _showPickupSuggestions = false);
-        }
+        if (mounted) setState(() => _showPickupSuggestions = false);
       });
     }
   }
@@ -63,9 +82,7 @@ class RideSearchBarState extends State<RideSearchBar> {
   void _onDestinationFocusChange() {
     if (!_destinationFocus.hasFocus) {
       Future.delayed(const Duration(milliseconds: 200), () {
-        if (mounted) {
-          setState(() => _showDestinationSuggestions = false);
-        }
+        if (mounted) setState(() => _showDestinationSuggestions = false);
       });
     }
   }
@@ -78,48 +95,35 @@ class RideSearchBarState extends State<RideSearchBar> {
   String get destinationText => _destinationController.text.trim();
 
   void _onPickupChanged(String value) {
+    _pickupEdited = true;
     setState(() => _showPickupSuggestions = true);
-
     if (value.trim().isEmpty) {
-      setState(() {
-        _pickupSuggestions = [];
-      });
+      setState(() => _pickupSuggestions = []);
       return;
     }
-
     _locationService.getCachedLocationSuggestions(value).then((cached) {
       if (cached != null && cached.isNotEmpty && mounted) {
         setState(() => _pickupSuggestions = cached);
       }
     });
-
     _locationService.searchLocationsWithDebounce(value, (suggestions) {
-      if (mounted) {
-        setState(() => _pickupSuggestions = suggestions);
-      }
+      if (mounted) setState(() => _pickupSuggestions = suggestions);
     });
   }
 
   void _onDestinationChanged(String value) {
     setState(() => _showDestinationSuggestions = true);
-
     if (value.trim().isEmpty) {
-      setState(() {
-        _destinationSuggestions = [];
-      });
+      setState(() => _destinationSuggestions = []);
       return;
     }
-
     _locationService.getCachedLocationSuggestions(value).then((cached) {
       if (cached != null && cached.isNotEmpty && mounted) {
         setState(() => _destinationSuggestions = cached);
       }
     });
-
     _locationService.searchLocationsWithDebounce(value, (suggestions) {
-      if (mounted) {
-        setState(() => _destinationSuggestions = suggestions);
-      }
+      if (mounted) setState(() => _destinationSuggestions = suggestions);
     });
   }
 
@@ -143,6 +147,16 @@ class RideSearchBarState extends State<RideSearchBar> {
     widget.onFieldsFilled?.call();
   }
 
+  void _swap() {
+    final pickup = _pickupController.text;
+    setState(() {
+      _pickupController.text = _destinationController.text;
+      _destinationController.text = pickup;
+      _pickupEdited = true;
+    });
+    if (hasValidLocations) widget.onFieldsFilled?.call();
+  }
+
   void _clearSuggestions() {
     if (mounted) {
       setState(() {
@@ -154,92 +168,16 @@ class RideSearchBarState extends State<RideSearchBar> {
 
   void performSearch() {
     if (!hasValidLocations) return;
-
     final pickupMain = pickupText.split(',').first.trim();
     final destinationMain = destinationText.split(',').first.trim();
-
     widget.onTextSearch?.call(pickupMain, destinationMain);
-  }
-
-  Widget _buildSuggestionsList(
-    List<LocationSuggestion> suggestions,
-    Function(LocationSuggestion) onSelect,
-  ) {
-    if (suggestions.isEmpty) return const SizedBox.shrink();
-
-    return Container(
-      margin: const EdgeInsets.only(top: 4),
-      decoration: BoxDecoration(
-        color: Colors.white,
-        borderRadius: BorderRadius.circular(12),
-        boxShadow: [
-          BoxShadow(
-            color: Colors.black.withOpacity(0.08),
-            blurRadius: 12,
-            offset: const Offset(0, 4),
-          ),
-        ],
-      ),
-      constraints: const BoxConstraints(maxHeight: 250),
-      child: ListView.separated(
-        padding: const EdgeInsets.symmetric(vertical: 4),
-        shrinkWrap: true,
-        itemCount: suggestions.length,
-        separatorBuilder: (context, index) => Divider(
-          height: 1,
-          color: Colors.grey[200],
-          indent: 16,
-          endIndent: 16,
-        ),
-        itemBuilder: (context, index) {
-          final suggestion = suggestions[index];
-          return InkWell(
-            onTap: () => onSelect(suggestion),
-            child: Padding(
-              padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 12),
-              child: Row(
-                children: [
-                  Icon(Icons.location_on, color: Colors.grey[600], size: 20),
-                  const SizedBox(width: 12),
-                  Expanded(
-                    child: Column(
-                      crossAxisAlignment: CrossAxisAlignment.start,
-                      children: [
-                        Text(
-                          suggestion.mainText,
-                          style: const TextStyle(
-                            fontSize: 15,
-                            fontWeight: FontWeight.w600,
-                            color: Colors.black87,
-                          ),
-                        ),
-                        if (suggestion.secondaryText.isNotEmpty) ...[
-                          const SizedBox(height: 2),
-                          Text(
-                            suggestion.secondaryText,
-                            style: TextStyle(
-                              fontSize: 13,
-                              color: Colors.grey[600],
-                            ),
-                            maxLines: 1,
-                            overflow: TextOverflow.ellipsis,
-                          ),
-                        ],
-                      ],
-                    ),
-                  ),
-                ],
-              ),
-            ),
-          );
-        },
-      ),
-    );
   }
 
   @override
   Widget build(BuildContext context) {
+    final palette = StitchPalette.of(context);
     return GestureDetector(
+      behavior: HitTestBehavior.translucent,
       onTap: () {
         _pickupFocus.unfocus();
         _destinationFocus.unfocus();
@@ -248,224 +186,263 @@ class RideSearchBarState extends State<RideSearchBar> {
       child: Column(
         mainAxisSize: MainAxisSize.min,
         children: [
-          GestureDetector(
-            onTap: () {},
-            child: Container(
-              margin: const EdgeInsets.symmetric(horizontal: 16),
-              decoration: BoxDecoration(
-                color: Colors.white,
-                borderRadius: BorderRadius.circular(16),
-                boxShadow: [
-                  BoxShadow(
-                    color: Colors.black.withOpacity(0.08),
-                    blurRadius: 12,
-                    offset: const Offset(0, 4),
-                  ),
-                ],
+          Container(
+            margin: const EdgeInsets.symmetric(horizontal: StitchSpace.lg),
+            padding: const EdgeInsets.all(StitchSpace.md),
+            decoration: BoxDecoration(
+              color: palette.brightness == Brightness.light
+                  ? palette[StitchColor.surfaceContainerLowest]
+                  : palette[StitchColor.surfaceContainer],
+              borderRadius: StitchRadius.lg,
+              border: Border.all(
+                color: palette[StitchColor.outlineVariant].withValues(
+                  alpha: 0.6,
+                ),
               ),
-              child: Stack(
-                children: [
-                  Positioned(
-                    left: 32,
-                    top: 24,
-                    bottom: 24,
-                    child: Container(
-                      width: 0.75,
-                      decoration: BoxDecoration(
-                        color: Colors.grey.shade300,
-                        borderRadius: BorderRadius.circular(1),
-                      ),
-                    ),
-                  ),
-                  Column(
-                    mainAxisSize: MainAxisSize.min,
+              boxShadow: [
+                BoxShadow(
+                  color: palette[StitchColor.onSurface].withValues(alpha: 0.08),
+                  blurRadius: StitchSpace.md,
+                  offset: const Offset(0, 2),
+                ),
+              ],
+            ),
+            child: Row(
+              children: [
+                Expanded(
+                  child: Column(
                     children: [
-                      Container(
-                        padding: const EdgeInsets.symmetric(
-                          horizontal: 16,
-                          vertical: 8,
-                        ),
-                        child: Row(
-                          children: [
-                            Container(
-                              width: 32,
-                              height: 32,
-                              decoration: BoxDecoration(
-                                color: AppColors.white,
-                                shape: BoxShape.circle,
-                                boxShadow: [
-                                  BoxShadow(
-                                    color: Colors.black.withOpacity(0.15),
-                                    blurRadius: 6,
-                                    offset: const Offset(0, 2),
-                                  ),
-                                ],
-                              ),
-                              child: Center(
-                                child: Container(
-                                  width: 22,
-                                  height: 22,
-                                  decoration: const BoxDecoration(
-                                    color: Colors.cyan,
-                                    shape: BoxShape.circle,
-                                  ),
-                                  child: const Icon(
-                                    Icons.arrow_downward_rounded,
-                                    size: 14,
-                                    color: AppColors.white,
-                                  ),
-                                ),
-                              ),
-                            ),
-                            const SizedBox(width: 12),
-                            Expanded(
-                              child: Column(
-                                crossAxisAlignment: CrossAxisAlignment.start,
-                                children: [
-                                  Text(
-                                    'Pickup point',
-                                    style: TextStyle(
-                                      fontSize: 13,
-                                      color: Colors.grey[600],
-                                      fontWeight: FontWeight.w500,
-                                    ),
-                                  ),
-                                  TextField(
-                                    controller: _pickupController,
-                                    focusNode: _pickupFocus,
-                                    onChanged: _onPickupChanged,
-                                    onTap: () {
-                                      setState(() {
-                                        _showPickupSuggestions = true;
-                                        _showDestinationSuggestions = false;
-                                      });
-                                    },
-                                    decoration: InputDecoration(
-                                      hintText: 'Sector 31, Faridabad, Haryana',
-                                      hintStyle: TextStyle(
-                                        color: Colors.grey.withOpacity(0.5),
-                                      ),
-                                      border: InputBorder.none,
-                                      isDense: true,
-                                      contentPadding: EdgeInsets.zero,
-                                    ),
-                                    style: const TextStyle(
-                                      fontSize: 15,
-                                      color: Colors.black87,
-                                      fontWeight: FontWeight.w600,
-                                    ),
-                                  ),
-                                ],
-                              ),
-                            ),
-                          ],
+                      _FieldRow(
+                        icon: Icons.radio_button_checked_rounded,
+                        iconColor: palette[StitchColor.primary],
+                        label: 'Pickup',
+                        hint: 'Where are you starting?',
+                        controller: _pickupController,
+                        focusNode: _pickupFocus,
+                        onChanged: _onPickupChanged,
+                        onTap: () => setState(() {
+                          _showPickupSuggestions = true;
+                          _showDestinationSuggestions = false;
+                        }),
+                      ),
+                      Divider(
+                        height: StitchSpace.divider,
+                        color: palette[StitchColor.outlineVariant].withValues(
+                          alpha: 0.5,
                         ),
                       ),
-
-                      Padding(
-                        padding: const EdgeInsets.symmetric(horizontal: 55),
-                        child: Divider(height: 1, color: Colors.grey[200]),
-                      ),
-
-                      Container(
-                        padding: const EdgeInsets.symmetric(
-                          horizontal: 16,
-                          vertical: 8,
-                        ),
-                        child: Row(
-                          children: [
-                            Container(
-                              width: 32,
-                              height: 32,
-                              decoration: BoxDecoration(
-                                color: Colors.white,
-                                shape: BoxShape.circle,
-                                boxShadow: [
-                                  BoxShadow(
-                                    color: Colors.black.withOpacity(0.15),
-                                    blurRadius: 6,
-                                    offset: const Offset(0, 2),
-                                  ),
-                                ],
-                              ),
-                              child: const Icon(
-                                Icons.location_on,
-                                color: Colors.grey,
-                                size: 18,
-                              ),
-                            ),
-                            const SizedBox(width: 12),
-                            Expanded(
-                              child: Column(
-                                crossAxisAlignment: CrossAxisAlignment.start,
-                                children: [
-                                  Text(
-                                    'Where to go?',
-                                    style: TextStyle(
-                                      fontSize: 13,
-                                      color: Colors.grey[600],
-                                      fontWeight: FontWeight.w500,
-                                    ),
-                                  ),
-                                  TextField(
-                                    controller: _destinationController,
-                                    focusNode: _destinationFocus,
-                                    onChanged: _onDestinationChanged,
-                                    onTap: () {
-                                      setState(() {
-                                        _showDestinationSuggestions = true;
-                                        _showPickupSuggestions = false;
-                                      });
-                                    },
-                                    decoration: InputDecoration(
-                                      hintText: 'Manav Rachna International',
-                                      hintStyle: TextStyle(
-                                        color: Colors.grey.withOpacity(0.5),
-                                      ),
-                                      border: InputBorder.none,
-                                      isDense: true,
-                                      contentPadding: EdgeInsets.zero,
-                                    ),
-                                    style: const TextStyle(
-                                      fontSize: 15,
-                                      color: Colors.black87,
-                                      fontWeight: FontWeight.w600,
-                                    ),
-                                  ),
-                                ],
-                              ),
-                            ),
-                          ],
-                        ),
+                      _FieldRow(
+                        icon: Icons.location_on_rounded,
+                        iconColor: palette[StitchColor.success],
+                        label: 'Destination',
+                        hint: 'Where to?',
+                        controller: _destinationController,
+                        focusNode: _destinationFocus,
+                        onChanged: _onDestinationChanged,
+                        onTap: () => setState(() {
+                          _showDestinationSuggestions = true;
+                          _showPickupSuggestions = false;
+                        }),
                       ),
                     ],
                   ),
-                ],
-              ),
+                ),
+                const SizedBox(width: StitchSpace.sm),
+                Semantics(
+                  button: true,
+                  label: 'Swap pickup and destination',
+                  child: Material(
+                    color: palette[StitchColor.surfaceContainer],
+                    shape: const CircleBorder(),
+                    child: SizedBox(
+                      width: StitchSpace.touchTarget,
+                      height: StitchSpace.touchTarget,
+                      child: IconButton(
+                        tooltip: 'Swap pickup and destination',
+                        onPressed: _swap,
+                        icon: Icon(
+                          Icons.swap_vert_rounded,
+                          size: StitchSpace.icon,
+                          color: palette[StitchColor.onSurfaceVariant],
+                        ),
+                      ),
+                    ),
+                  ),
+                ),
+              ],
             ),
           ),
-
           if (_showPickupSuggestions && _pickupSuggestions.isNotEmpty)
-            GestureDetector(
-              onTap: () {},
-              child: Padding(
-                padding: const EdgeInsets.symmetric(horizontal: 16),
-                child: _buildSuggestionsList(_pickupSuggestions, _selectPickup),
-              ),
+            _SuggestionList(
+              suggestions: _pickupSuggestions,
+              onSelect: _selectPickup,
             ),
-
           if (_showDestinationSuggestions && _destinationSuggestions.isNotEmpty)
-            GestureDetector(
-              onTap: () {},
+            _SuggestionList(
+              suggestions: _destinationSuggestions,
+              onSelect: _selectDestination,
+            ),
+        ],
+      ),
+    );
+  }
+}
+
+class _FieldRow extends StatelessWidget {
+  const _FieldRow({
+    required this.icon,
+    required this.iconColor,
+    required this.label,
+    required this.hint,
+    required this.controller,
+    required this.focusNode,
+    required this.onChanged,
+    required this.onTap,
+  });
+
+  final IconData icon;
+  final Color iconColor;
+  final String label;
+  final String hint;
+  final TextEditingController controller;
+  final FocusNode focusNode;
+  final ValueChanged<String> onChanged;
+  final VoidCallback onTap;
+
+  @override
+  Widget build(BuildContext context) {
+    final palette = StitchPalette.of(context);
+    return ConstrainedBox(
+      constraints: const BoxConstraints(minHeight: StitchSpace.touchTarget),
+      child: Row(
+        children: [
+          Icon(icon, size: StitchSpace.lg + 2, color: iconColor),
+          const SizedBox(width: StitchSpace.md),
+          Expanded(
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Text(
+                  label,
+                  style: StitchText.caption.copyWith(
+                    color: palette[StitchColor.onSurfaceVariant],
+                  ),
+                ),
+                Semantics(
+                  label: label,
+                  textField: true,
+                  child: TextField(
+                    controller: controller,
+                    focusNode: focusNode,
+                    onChanged: onChanged,
+                    onTap: onTap,
+                    maxLines: 1,
+                    style: StitchText.titleMd.copyWith(
+                      color: palette[StitchColor.onSurface],
+                    ),
+                    decoration: InputDecoration(
+                      hintText: hint,
+                      hintStyle: StitchText.titleMd.copyWith(
+                        color: palette[StitchColor.outline],
+                      ),
+                      border: InputBorder.none,
+                      isDense: true,
+                      contentPadding: EdgeInsets.zero,
+                    ),
+                  ),
+                ),
+              ],
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+}
+
+class _SuggestionList extends StatelessWidget {
+  const _SuggestionList({required this.suggestions, required this.onSelect});
+
+  final List<LocationSuggestion> suggestions;
+  final ValueChanged<LocationSuggestion> onSelect;
+
+  @override
+  Widget build(BuildContext context) {
+    final palette = StitchPalette.of(context);
+    return Container(
+      margin: const EdgeInsets.fromLTRB(
+        StitchSpace.lg,
+        StitchSpace.xs,
+        StitchSpace.lg,
+        0,
+      ),
+      constraints: const BoxConstraints(maxHeight: 250),
+      decoration: BoxDecoration(
+        color: palette.brightness == Brightness.light
+            ? palette[StitchColor.surfaceContainerLowest]
+            : palette[StitchColor.surfaceContainer],
+        borderRadius: StitchRadius.md,
+        border: Border.all(
+          color: palette[StitchColor.outlineVariant].withValues(alpha: 0.6),
+        ),
+      ),
+      child: ListView.separated(
+        padding: const EdgeInsets.symmetric(vertical: StitchSpace.xs),
+        shrinkWrap: true,
+        itemCount: suggestions.length,
+        separatorBuilder: (_, _) => Divider(
+          height: StitchSpace.divider,
+          color: palette[StitchColor.outlineVariant].withValues(alpha: 0.5),
+        ),
+        itemBuilder: (context, index) {
+          final s = suggestions[index];
+          return InkWell(
+            onTap: () => onSelect(s),
+            child: ConstrainedBox(
+              constraints: const BoxConstraints(
+                minHeight: StitchSpace.touchTarget,
+              ),
               child: Padding(
-                padding: const EdgeInsets.symmetric(horizontal: 16),
-                child: _buildSuggestionsList(
-                  _destinationSuggestions,
-                  _selectDestination,
+                padding: const EdgeInsets.symmetric(
+                  horizontal: StitchSpace.lg,
+                  vertical: StitchSpace.sm,
+                ),
+                child: Row(
+                  children: [
+                    Icon(
+                      Icons.location_on_outlined,
+                      size: StitchSpace.icon,
+                      color: palette[StitchColor.onSurfaceVariant],
+                    ),
+                    const SizedBox(width: StitchSpace.md),
+                    Expanded(
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          Text(
+                            s.mainText,
+                            style: StitchText.labelLg.copyWith(
+                              color: palette[StitchColor.onSurface],
+                            ),
+                          ),
+                          if (s.secondaryText.isNotEmpty)
+                            Text(
+                              s.secondaryText,
+                              maxLines: 1,
+                              overflow: TextOverflow.ellipsis,
+                              style: StitchText.caption.copyWith(
+                                color: palette[StitchColor.onSurfaceVariant],
+                              ),
+                            ),
+                        ],
+                      ),
+                    ),
+                  ],
                 ),
               ),
             ),
-        ],
+          );
+        },
       ),
     );
   }

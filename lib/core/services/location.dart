@@ -264,6 +264,30 @@ class GoogleMapsLocationService {
     }
   }
 
+  /// Resolves a short, human-readable address for [location] using the
+  /// Geocoding web service. Returns null on any failure.
+  Future<String?> reverseGeocode(LatLng location) async {
+    try {
+      final url = Uri.parse(
+        '$_baseUrl/geocode/json?latlng=${location.latitude},${location.longitude}&key=$_apiKey',
+      );
+      final response = await http.get(url);
+      if (response.statusCode != 200) return null;
+      final data = jsonDecode(response.body);
+      if (data['status'] != 'OK' || (data['results'] as List).isEmpty) {
+        return null;
+      }
+      final first = data['results'][0];
+      return _extractSimplifiedAddress(
+        first['address_components'] as List<dynamic>,
+        first['formatted_address'] as String,
+      );
+    } catch (e) {
+      debugPrint('Reverse geocode error: $e');
+      return null;
+    }
+  }
+
   List<LatLng> _decodePolyline(String encoded) {
     List<LatLng> coordinates = [];
     int index = 0;

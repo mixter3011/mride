@@ -367,12 +367,18 @@ class RideData {
   final Driver driver;
   final int availableSeats;
   final bool hasPassengers;
+  final double? headingDeg;
+  final int? distanceM;
+  final String? myRole;
 
   RideData({
     required this.ride,
     required this.driver,
     required this.availableSeats,
     this.hasPassengers = false,
+    this.headingDeg,
+    this.distanceM,
+    this.myRole,
   });
 
   factory RideData.fromJson(Map<String, dynamic> json) {
@@ -381,6 +387,9 @@ class RideData {
       driver: Driver.fromJson(json['driver']),
       availableSeats: json['available_seats'],
       hasPassengers: json['has_passengers'] ?? false,
+      headingDeg: (json['heading_deg'] as num?)?.toDouble(),
+      distanceM: (json['distance_m'] as num?)?.toInt(),
+      myRole: json['my_role'] as String?,
     );
   }
 
@@ -463,6 +472,7 @@ class Driver {
   final double longitude;
   final DateTime createdAt;
   final DateTime updatedAt;
+  final String? avatarUrl;
 
   Driver({
     required this.id,
@@ -474,10 +484,12 @@ class Driver {
     required this.longitude,
     required this.createdAt,
     required this.updatedAt,
+    this.avatarUrl,
   });
 
   factory Driver.fromJson(Map<String, dynamic> json) {
     return Driver(
+      avatarUrl: json['avatar_url'] as String?,
       id: json['id'],
       fullName: json['full_name'],
       email: json['email'],

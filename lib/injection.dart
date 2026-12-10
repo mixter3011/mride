@@ -88,6 +88,7 @@ Future<void> setupDependencies() async {
       getIt<UserRepository>(),
       getIt<RideService>(),
       getIt<NotificationRepository>(),
+      locationService: getIt<GoogleMapsLocationService>(),
     ),
   );
 
