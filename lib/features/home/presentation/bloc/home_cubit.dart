@@ -5,6 +5,7 @@ import 'package:flutter_bloc/flutter_bloc.dart';
 import 'package:google_maps_flutter/google_maps_flutter.dart';
 import 'package:mride/core/services/location.dart';
 import 'package:mride/core/services/ride.dart';
+import 'package:mride/core/services/route_polyline_cache.dart';
 import 'package:mride/features/home/domain/entities/user_entity.dart';
 import 'package:mride/features/home/domain/repositories/user_repository.dart';
 import 'package:mride/features/notifications/domain/repositories/notification_repository.dart';
@@ -17,9 +18,11 @@ class HomeCubit extends Cubit<HomeState> {
   final RideService _rideService;
   final NotificationRepository _notificationRepository;
   final GoogleMapsLocationService? _locationService;
+  final RoutePolylineCache? _routeCache;
   final MapCacheService _mapCacheService = MapCacheService();
   GoogleMapController? _mapController;
   int _unreadNotificationCount = 0;
+  int _routeRequestToken = 0;
 
   int get unreadNotificationCount => _unreadNotificationCount;
 
@@ -28,7 +31,13 @@ class HomeCubit extends Cubit<HomeState> {
     this._rideService,
     this._notificationRepository, {
     GoogleMapsLocationService? locationService,
+    RoutePolylineCache? routeCache,
   }) : _locationService = locationService,
+       _routeCache =
+           routeCache ??
+           (locationService == null
+               ? null
+               : RoutePolylineCache(fetcher: locationService.getRoutePoints)),
        super(HomeInitial());
 
   GoogleMapController? get mapController => _mapController;
@@ -234,26 +243,81 @@ class HomeCubit extends Cubit<HomeState> {
     return null;
   }
 
-  void selectRide(int? rideId, {bool panCamera = true}) {
+  Future<void> selectRide(int? rideId, {bool panCamera = true}) async {
     final current = _loaded;
     if (current == null) return;
+
+    if (rideId == null) {
+      _routeRequestToken++;
+      if (current.selectedRideId != null ||
+          current.selectedRoutePoints.isNotEmpty) {
+        emit(current.copyWith(clearSelectedRide: true));
+      }
+      return;
+    }
+
+    final rideData = findRideById(rideId);
     if (current.selectedRideId != rideId) {
       emit(
-        rideId == null
-            ? current.copyWith(clearSelectedRide: true)
-            : current.copyWith(selectedRideId: rideId),
+        current.copyWith(
+          selectedRideId: rideId,
+          selectedRoutePoints: const [],
+          selectedRouteIsFallback: false,
+        ),
       );
     }
-    if (panCamera && rideId != null) {
-      final rideData = findRideById(rideId);
-      if (rideData != null && _mapController != null) {
-        final target = LatLng(
-          rideData.ride.fromLatitude,
-          rideData.ride.fromLongitude,
-        );
-        _mapController!.animateCamera(CameraUpdate.newLatLngZoom(target, 14.5));
-      }
+
+    if (rideData == null) return;
+
+    final origin = LatLng(
+      rideData.ride.fromLatitude,
+      rideData.ride.fromLongitude,
+    );
+    final destination = LatLng(
+      rideData.ride.toLatitude,
+      rideData.ride.toLongitude,
+    );
+
+    if (panCamera && _mapController != null) {
+      _fitPairBounds(origin, destination);
     }
+
+    final cache = _routeCache;
+    if (cache == null) return;
+
+    final token = ++_routeRequestToken;
+    final result = await cache.getRoute(origin, destination);
+    if (isClosed || token != _routeRequestToken) return;
+    final latest = _loaded;
+    if (latest == null || latest.selectedRideId != rideId) return;
+
+    emit(
+      latest.copyWith(
+        selectedRoutePoints: result.points,
+        selectedRouteIsFallback: result.isFallback,
+      ),
+    );
+  }
+
+  void _fitPairBounds(LatLng origin, LatLng destination) {
+    final controller = _mapController;
+    if (controller == null) return;
+    if ((origin.latitude - destination.latitude).abs() < 1e-5 &&
+        (origin.longitude - destination.longitude).abs() < 1e-5) {
+      controller.animateCamera(CameraUpdate.newLatLngZoom(origin, 14.5));
+      return;
+    }
+    final bounds = LatLngBounds(
+      southwest: LatLng(
+        math.min(origin.latitude, destination.latitude),
+        math.min(origin.longitude, destination.longitude),
+      ),
+      northeast: LatLng(
+        math.max(origin.latitude, destination.latitude),
+        math.max(origin.longitude, destination.longitude),
+      ),
+    );
+    controller.animateCamera(CameraUpdate.newLatLngBounds(bounds, 96.0));
   }
 
   Future<List<RideData>> _fetchNearbyRides(

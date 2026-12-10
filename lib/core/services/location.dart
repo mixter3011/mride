@@ -216,17 +216,12 @@ class GoogleMapsLocationService {
     }
   }
 
-  Future<Polyline?> getDirectionsRoute(
-    LocationSuggestion origin,
-    LocationSuggestion destination,
+  /// Fetches decoded polyline coordinates for [origin] -> [destination] using
+  /// the Directions web service. Returns null on failure.
+  Future<List<LatLng>?> getRoutePoints(
+    LatLng origin,
+    LatLng destination,
   ) async {
-    if (origin.latitude == null ||
-        origin.longitude == null ||
-        destination.latitude == null ||
-        destination.longitude == null) {
-      return null;
-    }
-
     try {
       final url = Uri.parse(
         '$_baseUrl/directions/json?'
@@ -239,20 +234,15 @@ class GoogleMapsLocationService {
 
       if (response.statusCode == 200) {
         final data = jsonDecode(response.body);
-
-        if (data['status'] == 'OK' && data['routes'].isNotEmpty) {
+        if (data['status'] == 'OK' &&
+            data['routes'] is List &&
+            (data['routes'] as List).isNotEmpty) {
           final route = data['routes'][0];
-          final polylinePoints = route['overview_polyline']['points'];
-
-          final List<LatLng> coordinates = _decodePolyline(polylinePoints);
-
-          return Polyline(
-            polylineId: const PolylineId('route'),
-            points: coordinates,
-            color: const Color(0xFF4285F4),
-            width: 5,
-            patterns: [], // Solid line
-          );
+          final polylinePoints = route['overview_polyline']['points'] as String;
+          final coordinates = _decodePolyline(polylinePoints);
+          if (coordinates.length >= 2) {
+            return coordinates;
+          }
         }
       }
 
@@ -262,6 +252,32 @@ class GoogleMapsLocationService {
       debugPrint('❌ Directions API error: $e');
       return null;
     }
+  }
+
+  Future<Polyline?> getDirectionsRoute(
+    LocationSuggestion origin,
+    LocationSuggestion destination,
+  ) async {
+    if (origin.latitude == null ||
+        origin.longitude == null ||
+        destination.latitude == null ||
+        destination.longitude == null) {
+      return null;
+    }
+
+    final coordinates = await getRoutePoints(
+      LatLng(origin.latitude!, origin.longitude!),
+      LatLng(destination.latitude!, destination.longitude!),
+    );
+    if (coordinates == null) return null;
+
+    return Polyline(
+      polylineId: const PolylineId('route'),
+      points: coordinates,
+      color: const Color(0xFF4285F4),
+      width: 5,
+      patterns: [],
+    );
   }
 
   /// Resolves a short, human-readable address for [location] using the

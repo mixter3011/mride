@@ -4,6 +4,7 @@ import 'package:mride/core/services/google_auth_service.dart';
 import 'package:mride/core/services/location.dart';
 import 'package:mride/core/services/location_cache.dart';
 import 'package:mride/core/services/ride.dart';
+import 'package:mride/core/services/route_polyline_cache.dart';
 import 'package:mride/core/services/subscription.dart';
 import 'package:mride/features/home/data/datasources/user_local_datasource.dart';
 import 'package:mride/features/home/data/repositories/user_repository.dart';
@@ -52,6 +53,12 @@ Future<void> setupDependencies() async {
     () => GoogleMapsLocationService(),
   );
 
+  getIt.registerLazySingleton<RoutePolylineCache>(
+    () => RoutePolylineCache(
+      fetcher: getIt<GoogleMapsLocationService>().getRoutePoints,
+    ),
+  );
+
   getIt.registerLazySingleton<RideService>(() => RideService());
 
   getIt.registerLazySingleton<SubscriptionService>(() => SubscriptionService());
@@ -89,6 +96,7 @@ Future<void> setupDependencies() async {
       getIt<RideService>(),
       getIt<NotificationRepository>(),
       locationService: getIt<GoogleMapsLocationService>(),
+      routeCache: getIt<RoutePolylineCache>(),
     ),
   );
 

@@ -19,6 +19,8 @@ class HomeLoaded extends HomeState {
   final List<RideData> searchResults;
   final bool isSearchMode;
   final int? selectedRideId;
+  final List<LatLng> selectedRoutePoints;
+  final bool selectedRouteIsFallback;
   final String? pickupLabel;
   final bool ridesRefreshFailed;
 
@@ -33,6 +35,8 @@ class HomeLoaded extends HomeState {
     this.searchResults = const [],
     this.isSearchMode = false,
     this.selectedRideId,
+    this.selectedRoutePoints = const [],
+    this.selectedRouteIsFallback = false,
     this.pickupLabel,
     this.ridesRefreshFailed = false,
   });
@@ -46,6 +50,8 @@ class HomeLoaded extends HomeState {
     bool? isSearchMode,
     int? selectedRideId,
     bool clearSelectedRide = false,
+    List<LatLng>? selectedRoutePoints,
+    bool? selectedRouteIsFallback,
     String? pickupLabel,
     bool? ridesRefreshFailed,
   }) {
@@ -62,6 +68,12 @@ class HomeLoaded extends HomeState {
       selectedRideId: clearSelectedRide
           ? null
           : (selectedRideId ?? this.selectedRideId),
+      selectedRoutePoints: clearSelectedRide
+          ? const []
+          : (selectedRoutePoints ?? this.selectedRoutePoints),
+      selectedRouteIsFallback: clearSelectedRide
+          ? false
+          : (selectedRouteIsFallback ?? this.selectedRouteIsFallback),
       pickupLabel: pickupLabel ?? this.pickupLabel,
       ridesRefreshFailed: ridesRefreshFailed ?? this.ridesRefreshFailed,
     );

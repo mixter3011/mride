@@ -318,6 +318,21 @@ class _HomeScreenState extends State<HomeScreen> {
       palette: palette,
       pulseStep: _pulseStep,
     );
+    final mergedPolylines = <Polyline>{
+      ...loaded.polylines,
+      if (loaded.selectedRoutePoints.length >= 2)
+        Polyline(
+          polylineId: const PolylineId('selected_ride_route'),
+          points: loaded.selectedRoutePoints,
+          color: palette[StitchColor.primary],
+          width: 4,
+          startCap: Cap.roundCap,
+          endCap: Cap.roundCap,
+          patterns: loaded.selectedRouteIsFallback
+              ? [PatternItem.dash(16), PatternItem.gap(10)]
+              : const [],
+        ),
+    };
 
     return GoogleMap(
       initialCameraPosition: CameraPosition(
@@ -326,7 +341,7 @@ class _HomeScreenState extends State<HomeScreen> {
       ),
       markers: mergedMarkers,
       circles: pulseCircles,
-      polylines: loaded.polylines,
+      polylines: mergedPolylines,
       onMapCreated: (controller) =>
           context.read<HomeCubit>().setMapController(controller),
       onCameraMove: (position) =>
