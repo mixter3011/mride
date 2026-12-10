@@ -93,7 +93,10 @@ Future<void> setupDependencies() async {
   getIt.registerFactory<HistoryToggleCubit>(() => HistoryToggleCubit());
 
   getIt.registerFactory<NotificationsCubit>(
-    () => NotificationsCubit(getIt<NotificationRepository>()),
+    () => NotificationsCubit(
+      getIt<NotificationRepository>(),
+      webSocketService: getIt<WebSocketService>(),
+    ),
   );
 
   getIt.registerLazySingleton<NotificationBadgeCubit>(

@@ -18,8 +18,11 @@ class NotificationLocalDataSource {
             'message': n.message,
             'type': n.type,
             'is_read': n.isRead,
-            'created_at': n.createdAt.toIso8601String(),
+            'created_at': n.createdAt.toUtc().toIso8601String(),
             'metadata': n.metadata,
+            'deep_link': n.deepLink,
+            'grouped_ids': n.groupedIds,
+            'timestamp_unknown': n.timestampUnknown,
           },
         )
         .toList();
@@ -38,15 +41,25 @@ class NotificationLocalDataSource {
 
     final List<dynamic> data = jsonDecode(cached);
     return data
+        .whereType<Map<String, dynamic>>()
         .map(
           (json) => NotificationEntity(
-            id: json['id'],
-            title: json['title'],
-            message: json['message'],
-            type: json['type'],
-            isRead: json['is_read'] ?? false,
-            createdAt: DateTime.parse(json['created_at']),
-            metadata: json['metadata'],
+            id: json['id'].toString(),
+            title: (json['title'] as String?) ?? '',
+            message: (json['message'] as String?) ?? '',
+            type: (json['type'] as String?) ?? '',
+            isRead: json['is_read'] == true,
+            createdAt:
+                DateTime.tryParse((json['created_at'] as String?) ?? '') ??
+                DateTime.fromMillisecondsSinceEpoch(0, isUtc: true),
+            metadata: json['metadata'] is Map<String, dynamic>
+                ? json['metadata'] as Map<String, dynamic>
+                : null,
+            deepLink: json['deep_link'] as String?,
+            groupedIds: (json['grouped_ids'] as List<dynamic>? ?? const [])
+                .map((id) => id.toString())
+                .toList(growable: false),
+            timestampUnknown: json['timestamp_unknown'] == true,
           ),
         )
         .toList();

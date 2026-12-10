@@ -11,31 +11,61 @@ class NotificationRepositoryImpl implements NotificationRepository {
 
   @override
   Future<List<NotificationEntity>> getNotifications() async {
-    try {
-      final response = await _dioClient.get('/notifications');
-      final Map<String, dynamic> responseData = response.data;
-      final List<dynamic> notifications =
-          responseData['data']['notifications'] ?? [];
+    final response = await _dioClient.get(
+      '/notifications',
+      queryParameters: const {'group_chat': true},
+    );
+    final Map<String, dynamic> responseData =
+        response.data as Map<String, dynamic>? ?? const {};
+    final data = responseData['data'] as Map<String, dynamic>? ?? const {};
+    final List<dynamic> notifications =
+        data['notifications'] as List<dynamic>? ?? const [];
 
-      final notificationList = notifications
-          .map(
-            (json) => NotificationEntity(
-              id: json['id'].toString(),
-              title: json['title'],
-              message: json['message'],
-              type: json['type'],
-              isRead: json['read'] ?? false,
-              createdAt: DateTime.parse(json['created_at']),
-              metadata: json['data'],
-            ),
-          )
-          .toList();
+    final notificationList = notifications
+        .whereType<Map<String, dynamic>>()
+        .map(_parseNotification)
+        .toList(growable: false);
 
-      await cacheNotifications(notificationList);
-      return notificationList;
-    } catch (e) {
-      return await getCachedNotifications();
+    await cacheNotifications(notificationList);
+    return notificationList;
+  }
+
+  NotificationEntity _parseNotification(Map<String, dynamic> json) {
+    final rawTimestamp = json['created_at'] as String?;
+    final parsedTimestamp = rawTimestamp == null
+        ? null
+        : DateTime.tryParse(rawTimestamp);
+    final timestampUnknown =
+        json['timestamp_unknown'] == true || parsedTimestamp == null;
+
+    final rawMetadata = json['metadata'];
+    final rawData = json['data'];
+    Map<String, dynamic>? metadata;
+    if (rawMetadata is Map<String, dynamic>) {
+      metadata = rawMetadata;
+    } else if (rawData is Map<String, dynamic>) {
+      metadata = rawData;
     }
+
+    final groupedIds = (json['grouped_ids'] as List<dynamic>? ?? const [])
+        .map((id) => id.toString())
+        .where((id) => id.isNotEmpty)
+        .toList(growable: false);
+
+    return NotificationEntity(
+      id: json['id'].toString(),
+      title: (json['title'] as String?) ?? '',
+      message: (json['message'] as String?) ?? '',
+      type: (json['type'] as String?) ?? '',
+      isRead: json['read'] == true,
+      createdAt:
+          parsedTimestamp ??
+          DateTime.fromMillisecondsSinceEpoch(0, isUtc: true),
+      metadata: metadata,
+      deepLink: json['deep_link'] as String?,
+      groupedIds: groupedIds,
+      timestampUnknown: timestampUnknown,
+    );
   }
 
   @override
@@ -52,8 +82,8 @@ class NotificationRepositoryImpl implements NotificationRepository {
   Future<int> getUnreadCount() async {
     try {
       final response = await _dioClient.get('/notifications/unread-count');
-      return response.data['data']['unread_count'] ?? 0;
-    } catch (e) {
+      return (response.data['data']['unread_count'] as num?)?.toInt() ?? 0;
+    } catch (_) {
       final cached = await getCachedNotifications();
       return cached.where((n) => !n.isRead).length;
     }

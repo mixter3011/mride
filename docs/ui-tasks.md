@@ -27,7 +27,7 @@ The user adds tasks at the bottom of the table. The agent updates statuses and t
 | F09 | Ride detail per Stitch with all variants: not joined (Join + confirm), joined (Leave + confirm dialog), driver view (manage/cancel), full, completed, cancelled; route line, driver/passengers with avatars, masked plate from the API, "Verified driver" only when `verified` is true | [ ] | T13a (done), T13c | Inaccessible rides show a not-found state; no raw plate computed on the client; route cached |
 | F10 | Rides tab per Stitch: Created / Joined / History with cursor pagination and status filter | [x] | T03, T05 (done) | History pages load; empty states have actions |
 | F11 | Chats per Stitch: list with ride context and unread badges; group thread (header with route, time and participant avatars; sender names on incoming bubbles; quick replies including "At pickup point"; sending/failed/retry; read-only banner for expired chats) | [ ] | T14d | Rows show route, date, role, status, counterpart avatar; expired chats read-only |
-| F12 | Notifications per Stitch: grouped Today/Earlier, typed icons, grouped chat messages, deep-link on tap, mark all read | [ ] | T14b, T14c | Never shows "57w ago"; tap opens the right screen |
+| F12 | Notifications per Stitch: grouped Today/Earlier, typed icons, grouped chat messages, deep-link on tap, mark all read | [x] | T14b, T14c | Never shows "57w ago"; tap opens the right screen |
 | F13 | Profile and Account settings per Stitch (tabs Vehicle | Edit profile | Notifications): single Edit mode, saved places as addresses, vehicle form, notification toggles from the API, theme switch, logout and logout-all; hide Colour/Department until supported | [ ] | T10d | No raw coordinates anywhere; changing the plate warns that re-verification is needed |
 | F14 | Driver verification flow per Stitch: stepper, per-document entry form (number, DOB for licence, holder name), capture/gallery, upload progress, status mapping (processing -> Submitted, needs_review -> Under review, approved, rejected with reason, expired); no raw numbers displayed; no review-time promises | [!] | T11b-T12e | Blocked until the backend tasks ship |
 | F15 | Polish: offline and permission-denied states, dark-mode QA, accessibility pass, empty-state copy, re-check every screen against Stitch | [ ] | - | Per-screen checklist in the handoff; deviations logged in gaps.md |
@@ -60,6 +60,11 @@ Live trip tracking · Google photo import · Google login.
 
 
 ## Handoff notes (newest first; one entry per session)
+
+### 2026-12-11 — F12 — Notifications inbox complete
+- Rebuilt `NotificationsScreen`, `NotificationsCubit`, `NotificationRepositoryImpl` (`GET /notifications?group_chat=true`), and `NotificationEntity` with Today/Earlier grouping, typed icons, grouped-chat mark-read across `grouped_ids`, `timestamp_unknown` age suppression, deep-link routing via `DeepLinkResolver`, and live badge sync. Server-side dismissal stays hidden per Operator answers.
+- All 32 tests passed (3 new notification tests in light/dark mode); `flutter analyze` has 0 new warnings (25 baseline issues). Simulator: open Notifications from the bell, verify Today/Earlier grouping and local timestamps (no weeks), tap a grouped chat item to mark read and open chat, and test Mark all read.
+- Next up: F11 (Chats list and group chat thread per Stitch).
 
 ### 2026-12-11 — F10 — My Rides tab complete
 - Rebuilt My Rides (`HistoryScreen`, `HistoryCubit`, `RideService.getRideHistory`) with Created, Joined, and History tabs, role/status filters, cursor pagination (`Load more`), Stitch cards, `NotificationBellButton`, and loading/empty/error/offline states. Replaced "Live now"/"Open live trip" with "In progress"/"View ride" and omitted fake co-traveller avatars per `gaps.md`.
