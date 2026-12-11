@@ -1,3 +1,4 @@
+import 'package:flutter/foundation.dart' show kDebugMode;
 import 'package:flutter/material.dart';
 import 'package:flutter_bloc/flutter_bloc.dart';
 import 'package:go_router/go_router.dart';
@@ -60,6 +61,15 @@ class _StartupViewState extends State<_StartupView> {
 
 class FacultyLanding extends StatelessWidget {
   const FacultyLanding({super.key});
+
+  void _openAuth(BuildContext context, String routeName) {
+    final router = GoRouter.of(context);
+    if (kDebugMode) {
+      // Temporary physical-device diagnostics. These routes have no user data.
+      debugPrint('MRIDE landing tap → ${router.namedLocation(routeName)}');
+    }
+    router.goNamed(routeName);
+  }
 
   @override
   Widget build(BuildContext context) {
@@ -151,13 +161,13 @@ class FacultyLanding extends StatelessWidget {
         children: [
           AppButton(
             label: 'Sign in with faculty email',
-            onPressed: () => context.pushNamed('signIn'),
+            onPressed: () => _openAuth(context, 'signIn'),
           ),
           const SizedBox(height: StitchSpace.md),
           AppButton(
             label: 'Create faculty account',
             secondary: true,
-            onPressed: () => context.pushNamed('signUp'),
+            onPressed: () => _openAuth(context, 'signUp'),
           ),
           const SizedBox(height: StitchSpace.md),
           Text(

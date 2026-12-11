@@ -1,3 +1,4 @@
+import 'package:flutter/foundation.dart' show kDebugMode;
 import 'package:flutter/material.dart';
 import 'package:flutter_bloc/flutter_bloc.dart';
 import 'package:go_router/go_router.dart';
@@ -89,6 +90,7 @@ class AppRouter {
 
     return GoRouter(
       initialLocation: initialLocation,
+      debugLogDiagnostics: kDebugMode,
       routes: [
         GoRoute(
           path: splash,

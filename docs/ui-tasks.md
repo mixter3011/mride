@@ -20,6 +20,12 @@ The user adds tasks at the bottom of the table. The agent updates statuses and t
 | F04a | Stitch faculty landing and email-only sign in | [x] | T06a | Only email and password are sent. Faculty email validation and recovery entry work |
 | F04b | Stitch signup with consent and documented fields | [x] | T06a | Mobile required, policy links configurable, 8-character minimum |
 | F04c | Stitch OTP and linear recovery | [x] | T06c–T06e | Code entry, resend wait, generic error and password reset |
+| F04d | Fix physical-device findings | [~] | - | Landing, shared inputs, email handling, API errors and device checklist |
+| F04d-1 | Trace landing buttons and verify auth routes | [x] | - | Both taps navigate in production-router tests. Device trace pending |
+| F04d-2 | Apply Stitch shared text input styling | [ ] | - | Field size, focus and larger text |
+| F04d-3 | Leave email domain enforcement to the server | [ ] | T06 | Outside-domain email reaches the API |
+| F04d-4 | Normalize auth errors and optional phone payload | [ ] | T23 | Both error shapes are safe and phone is omitted when absent |
+| F04d-5 | Document physical iPhone verification | [ ] | - | Exact operator steps and diagnostic expectations |
 | F05 | Avatar: optional photo step after OTP, change/remove on Profile, `AppAvatar` used app-wide | [ ] | T07b-T07d | Crop/compress under 2 MB; presigned upload per contract; null avatar shows initials |
 | F06 | Home map + rides per Stitch: Offer/Request control, single location card, nearby cards, map car markers (rotated by `heading_deg`, idle pulse, time chip), card<->marker sync, own rides pinned with role chip, route line for the selected ride (cached, never on pan) | [x] | T02, T09 (done) | Joined ride shows in the nearby list; <= ~20 animated markers; route is requested once per origin/destination pair and cached; empty state has an action; cubit mapping tests |
 | F06a | Home layout per Stitch: Request/Offer control, single location card, draggable nearby sheet with ride cards & empty state | [x] | T02, T09 | Layout matches Stitch in light/dark; own rides pinned with role chip; empty state has "Offer a ride"; tests pass |
@@ -44,6 +50,7 @@ The user adds tasks at the bottom of the table. The agent updates statuses and t
 Live trip tracking · Google photo import · Google login.
 
 ## Open questions / blockers
+- F04d-1: Does the physical iPhone on the current debug build show the new campus landing and print either `MRIDE landing tap` line? The current router passed both signed-out widget taps. Remove the temporary device prints once the handset cause is identified.
 <!-- Agent records the exact question here. -->
 - [Optional, operator to approve] Persist the route on the ride at creation (encoded polyline, distance, duration) so passengers read it from the ride instead of each calling the Routes API. Needs a backend task (T21). Until approved, the app computes and caches the route per origin/destination pair.
 
@@ -67,6 +74,11 @@ Live trip tracking · Google photo import · Google login.
 
 
 ## Handoff notes (newest first; one entry per session)
+
+### 2026-12-12 — F04d-1 — landing routing instrumented
+- Traced both callbacks: enabled without Bloc gating, no covering Stack or IgnorePointer on the landing, registered signIn/signUp names, and no auth-entry redirect. Only one welcome landing is registered. Both taps worked before the patch in real-router widget tests at 375 × 667.
+- Landing now uses explicit top-level named navigation. Debug builds print `MRIDE landing tap → /sign-in` or `/sign-up` and GoRouter diagnostics. The physical failure has not been reproduced, so the temporary prints remain pending device evidence.
+- All 70 tests passed. Analysis reported the existing 23 issues and no new findings. On a debug iPhone build, check that the campus illustration and both faculty actions are visible, then compare each tap with the logs and destination.
 
 ### 2026-12-11 — F09 — Ride detail screen with all variants complete
 - Added `RideDetailCubit` and `RideDetailScreen` (`/rides/:rideId`), wired Home (`Details`) and My Rides (`View ride`) to push `/rides/:rideId` with `RideData` extra (falling back to `RideService.findRideById` over `/rides/my`, `/rides/active`, `/rides/all`, and showing a clean `"Ride not found"` state when inaccessible). Implemented all lifecycle variants (`notJoined` with Join confirm + `Idempotency-Key`, `joined` with Stitch `"Leave this ride?"` confirm + `Open ride chat` + `GET /rides/{id}/driver-verification`, `driver` with `Start ride` -> `Complete ride` + `Cancel ride` via `DELETE /ride/{id}/delete`, `full` disabled, and `completed`/`cancelled`/`expired` read-only), cached route polyline via `RoutePolylineCache`, verbatim API `masked_plate` (never client-masked), `"Verified driver"` only when `verified == true`, and `joined_users` avatars without department/colour/ratings.
