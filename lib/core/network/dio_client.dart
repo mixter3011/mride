@@ -21,8 +21,40 @@ class ApiException implements Exception {
     this.retryAfterSeconds,
   });
 
-  String? get code {
-    final body = data;
+  factory ApiException.fromResponse(Response<dynamic>? response) {
+    final data = response?.data;
+    final detail = data is Map ? data['error'] : null;
+    final candidate = detail is Map
+        ? detail['message']
+        : detail == null && data is Map
+        ? data['message']
+        : null;
+    // Legacy error strings can include internal validator type and field names.
+    final fallback = switch (response?.statusCode) {
+      400 || 422 => 'Check the information you entered and try again.',
+      413 => 'This request is too large. Check your entries.',
+      _ => 'Could not complete the request. Please try again.',
+    };
+    final message = candidate is String ? candidate.trim() : '';
+    return ApiException(
+      message.isEmpty || _internalError.hasMatch(message) ? fallback : message,
+      statusCode: response?.statusCode,
+      data: data,
+      retryAfterSeconds: int.tryParse(
+        response?.headers.value('retry-after') ?? '',
+      ),
+    );
+  }
+
+  static final _internalError = RegExp(
+    r'\b(?:struct|stack trace|panic|validator[.\w]*|field validation)\b|'
+    r'\bkey\s*:|\b\w*(?:request|input|payload|params|dto|body)\.\w+',
+    caseSensitive: false,
+  );
+
+  String? get code => _errorCode(data);
+
+  static String? _errorCode(Object? body) {
     if (body is! Map) return null;
     final error = body['error'];
     final value = error is Map ? error['code'] ?? body['code'] : body['code'];
@@ -140,14 +172,9 @@ class DioClient {
     );
   }
 
-  static String? _authErrorCode(Response<dynamic>? response) {
-    final data = response?.data;
-    final nested = data is Map ? data['error'] : null;
-    final code = nested is Map
-        ? nested['code']
-        : (data is Map ? data['code'] : null);
-    return code is String ? code : response?.headers.value('x-auth-error-code');
-  }
+  static String? _authErrorCode(Response<dynamic>? response) =>
+      ApiException._errorCode(response?.data) ??
+      response?.headers.value('x-auth-error-code');
 
   Future<void> _handleError(
     DioException error,
@@ -375,20 +402,7 @@ class DioClient {
         case DioExceptionType.receiveTimeout:
           return NetworkException('Connection timeout');
         case DioExceptionType.badResponse:
-          final statusCode = error.response?.statusCode;
-          final data = error.response?.data;
-          final detail = data is Map ? data['error'] : null;
-          final message = detail is Map
-              ? detail['message']
-              : (data is Map ? data['message'] ?? detail : null);
-          return ApiException(
-            message is String ? message : 'Request failed',
-            statusCode: statusCode,
-            data: data,
-            retryAfterSeconds: int.tryParse(
-              error.response?.headers.value('retry-after') ?? '',
-            ),
-          );
+          return ApiException.fromResponse(error.response);
         case DioExceptionType.cancel:
           return ApiException('Request cancelled');
         case DioExceptionType.connectionError:
@@ -397,12 +411,16 @@ class DioClient {
           if (error.error is SocketException) {
             return NetworkException('Network error');
           }
-          return ApiException('Unknown error: ${error.message}');
+          return ApiException(
+            'Could not complete the request. Please try again.',
+          );
         default:
-          return ApiException('Request failed: ${error.message}');
+          return ApiException(
+            'Could not complete the request. Please try again.',
+          );
       }
     }
-    return ApiException('Unexpected error: $error');
+    return ApiException('Could not complete the request. Please try again.');
   }
 
   Future<void> saveTokens(String accessToken, String refreshToken) async {

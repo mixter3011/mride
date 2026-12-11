@@ -23,6 +23,33 @@ void main() {
     });
   });
 
+  test(
+    'both auth payloads omit an absent or blank phone and include a supplied phone',
+    () {
+      for (final phone in [null, '', '   ', ' +919876543210 ']) {
+        final signin = SignInRequestModel(
+          email: 'faculty@mriu.edu.in',
+          password: 'password',
+          phone: phone,
+        );
+        final signup = SignUpRequestModel(
+          fullName: 'Test Faculty',
+          email: 'faculty@mriu.edu.in',
+          password: 'password',
+          confirmPassword: 'password',
+          phone: phone,
+        );
+        for (final payload in [signin.toJson(), signup.toJson()]) {
+          if (phone?.trim().isNotEmpty ?? false) {
+            expect(payload['phone'], '+919876543210');
+          } else {
+            expect(payload.containsKey('phone'), isFalse);
+          }
+        }
+      }
+    },
+  );
+
   testWidgets('sign-in asks for faculty email and password', (tester) async {
     await tester.binding.setSurfaceSize(const Size(390, 1000));
     addTearDown(() => tester.binding.setSurfaceSize(null));

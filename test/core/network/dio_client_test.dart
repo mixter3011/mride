@@ -233,4 +233,73 @@ void main() {
       );
     },
   );
+
+  test(
+    'decodes structured errors, including codes and retry guidance',
+    () async {
+      final client = await setup(
+        _Adapter(
+          (_) => ResponseBody.fromString(
+            jsonEncode({
+              'error': {
+                'code': 'rate_limited',
+                'message': 'Try again shortly.',
+              },
+            }),
+            429,
+            headers: {
+              Headers.contentTypeHeader: [Headers.jsonContentType],
+              'retry-after': ['12'],
+            },
+          ),
+        ),
+      );
+      await expectLater(
+        client.post('/auth/signin'),
+        throwsA(
+          isA<ApiException>()
+              .having((error) => error.code, 'code', 'rate_limited')
+              .having((error) => error.message, 'message', 'Try again shortly.')
+              .having(
+                (error) => error.retryAfterSeconds,
+                'retryAfterSeconds',
+                12,
+              ),
+        ),
+      );
+    },
+  );
+
+  test(
+    'legacy and structured validation internals do not become display text',
+    () async {
+      const legacy = "Key: 'SignUpRequest.Phone' Error:Field validation failed";
+      final client = await setup(
+        _Adapter(
+          (request) => reply(400, {
+            'error': request.path == '/auth/signup'
+                ? legacy
+                : {
+                    'code': 'validation_error',
+                    'message': 'SignInRequest.Email is invalid',
+                  },
+          }),
+        ),
+      );
+      for (final path in ['/auth/signup', '/auth/signin']) {
+        await expectLater(
+          client.post(path),
+          throwsA(
+            isA<ApiException>()
+                .having((error) => error.statusCode, 'status', 400)
+                .having(
+                  (error) => error.message,
+                  'message',
+                  'Check the information you entered and try again.',
+                ),
+          ),
+        );
+      }
+    },
+  );
 }

@@ -24,7 +24,7 @@ The user adds tasks at the bottom of the table. The agent updates statuses and t
 | F04d-1 | Trace landing buttons and verify auth routes | [x] | - | Both taps navigate in production-router tests. Device trace pending |
 | F04d-2 | Apply Stitch shared text input styling | [x] | - | Field size, focus and larger text |
 | F04d-3 | Leave email domain enforcement to the server | [x] | T06 | Outside-domain email reaches the API |
-| F04d-4 | Normalize auth errors and optional phone payload | [ ] | T23 | Both error shapes are safe and phone is omitted when absent |
+| F04d-4 | Normalize auth errors and optional phone payload | [x] | T23 | Both error shapes are safe and phone is omitted when absent |
 | F04d-5 | Document physical iPhone verification | [ ] | - | Exact operator steps and diagnostic expectations |
 | F05 | Avatar: optional photo step after OTP, change/remove on Profile, `AppAvatar` used app-wide | [ ] | T07b-T07d | Crop/compress under 2 MB; presigned upload per contract; null avatar shows initials |
 | F06 | Home map + rides per Stitch: Offer/Request control, single location card, nearby cards, map car markers (rotated by `heading_deg`, idle pulse, time chip), card<->marker sync, own rides pinned with role chip, route line for the selected ride (cached, never on pan) | [x] | T02, T09 (done) | Joined ride shows in the nearby list; <= ~20 animated markers; route is requested once per origin/destination pair and cached; empty state has an action; cubit mapping tests |
@@ -74,6 +74,11 @@ Live trip tracking · Google photo import · Google login.
 
 
 ## Handoff notes (newest first; one entry per session)
+
+### 2026-12-12 — F04d-4 — safe errors and optional phone payloads
+- Structured errors preserve the code, safe message and retry wait. Legacy raw errors and internal validation details fall back to friendly text. Both request models omit blank or absent phone numbers.
+- All 76 tests passed. Analysis reported the existing 23 issues. Tests exercised both wire error shapes and omitted, blank and supplied phone values.
+- Signup still presents and validates Mobile number because the current signup contract requires it. Sign-in remains email and password only.
 
 ### 2026-12-12 — F04d-3 — server-owned email eligibility
 - Sign in, Sign up and recovery validate email shape only. `MRIDE_INSTITUTE_DOMAIN` supplies the shared placeholder. Auth maps `email_domain_not_allowed` to the faculty eligibility message.

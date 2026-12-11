@@ -1,10 +1,18 @@
 class SignInRequestModel {
   final String email;
   final String password;
+  final String? phone;
 
-  SignInRequestModel({required this.email, required this.password});
+  SignInRequestModel({required this.email, required this.password, this.phone});
 
-  Map<String, dynamic> toJson() => {'email': email, 'password': password};
+  Map<String, dynamic> toJson() {
+    final number = phone?.trim();
+    return {
+      'email': email,
+      'password': password,
+      if (number != null && number.isNotEmpty) 'phone': number,
+    };
+  }
 }
 
 class SignUpRequestModel {
@@ -12,21 +20,24 @@ class SignUpRequestModel {
   final String email;
   final String password;
   final String confirmPassword;
-  final String phone;
+  final String? phone;
 
   SignUpRequestModel({
     required this.fullName,
     required this.email,
     required this.password,
     required this.confirmPassword,
-    required this.phone,
+    this.phone,
   });
 
-  Map<String, dynamic> toJson() => {
-    'full_name': fullName,
-    'email': email,
-    'password': password,
-    'confirm_password': confirmPassword,
-    'phone': phone,
-  };
+  Map<String, dynamic> toJson() {
+    final number = phone?.trim();
+    return {
+      'full_name': fullName,
+      'email': email,
+      'password': password,
+      'confirm_password': confirmPassword,
+      if (number != null && number.isNotEmpty) 'phone': number,
+    };
+  }
 }

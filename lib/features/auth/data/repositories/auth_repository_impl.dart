@@ -27,7 +27,7 @@ class AuthRepositoryImpl implements AuthRepository {
     required String email,
     required String password,
     required String confirmPassword,
-    required String phone,
+    String? phone,
   }) async {
     final model = SignUpRequestModel(
       fullName: fullName,

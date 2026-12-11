@@ -11,7 +11,7 @@ class SignUpUseCase {
     required String email,
     required String password,
     required String confirmPassword,
-    required String phone,
+    String? phone,
   }) {
     return repository.signUp(
       fullName: fullName,
