@@ -1,5 +1,6 @@
 import 'package:flutter_bloc/flutter_bloc.dart';
 import '../../../../core/services/websocket.dart';
+import '../../domain/auth_email.dart';
 import 'auth_event.dart';
 import 'auth_state.dart';
 import '../../data/repositories/auth_repository_impl.dart';
@@ -57,8 +58,8 @@ class AuthBloc extends Bloc<AuthEvent, AuthState> {
           'Could not connect. Check your connection and try again.',
         ApiException(statusCode: 401) =>
           'That email and password did not match.',
-        ApiException(statusCode: 403) =>
-          'Use an eligible MRIIRS faculty email.',
+        ApiException(code: 'email_domain_not_allowed') =>
+          AuthEmail.domainNotAllowed,
         ApiException(statusCode: 429) =>
           'Too many attempts. Try again shortly.',
         _ => 'Could not sign in. Please try again.',
@@ -104,8 +105,8 @@ class AuthBloc extends Bloc<AuthEvent, AuthState> {
           'Could not connect. Check your connection and try again.',
         ApiException(statusCode: 400) =>
           'Check your details. If you already registered, sign in.',
-        ApiException(statusCode: 403) =>
-          'Use an eligible MRIIRS faculty email.',
+        ApiException(code: 'email_domain_not_allowed') =>
+          AuthEmail.domainNotAllowed,
         ApiException(statusCode: 429) =>
           'Too many attempts. Try again shortly.',
         _ => 'Could not create your account. Try again.',

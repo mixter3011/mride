@@ -1,3 +1,7 @@
+import 'package:dio/dio.dart';
+import 'package:flutter_secure_storage/flutter_secure_storage.dart';
+import 'package:mride/core/network/dio_client.dart';
+import 'package:shared_preferences/shared_preferences.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_bloc/flutter_bloc.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -35,17 +39,73 @@ void main() {
     expect(find.byType(EditableText), findsNWidgets(2));
     expect(find.text('Faculty email'), findsOneWidget);
     expect(find.text('Forgot password?'), findsOneWidget);
-    await tester.enterText(
-      find.byType(EditableText).first,
-      'guest@example.org',
-    );
+    await tester.enterText(find.byType(EditableText).first, 'not-an-email');
     await tester.ensureVisible(find.text('Sign in'));
     await tester.tap(find.text('Sign in'));
     await tester.pump();
-    expect(
-      find.text('Enter your faculty email at mriu.edu.in.'),
-      findsOneWidget,
-    );
+    expect(find.text('Enter a valid email address.'), findsOneWidget);
     expect(find.text('Password is required'), findsOneWidget);
   });
+
+  testWidgets(
+    'outside-domain sign-in reaches the server and uses its decision',
+    (tester) async {
+      SharedPreferences.setMockInitialValues({});
+      FlutterSecureStorage.setMockInitialValues({});
+      final requests = <RequestOptions>[];
+      final dio = Dio(BaseOptions(baseUrl: DioClient.baseUrl))
+        ..interceptors.add(
+          InterceptorsWrapper(
+            onRequest: (request, handler) {
+              requests.add(request);
+              handler.reject(
+                DioException.badResponse(
+                  statusCode: 403,
+                  requestOptions: request,
+                  response: Response(
+                    statusCode: 403,
+                    requestOptions: request,
+                    data: {
+                      'error': {
+                        'code': 'email_domain_not_allowed',
+                        'message': 'Forbidden',
+                      },
+                    },
+                  ),
+                ),
+              );
+            },
+          ),
+        );
+      await DioClient().init(transport: dio);
+      addTearDown(DioClient().dispose);
+      await tester.binding.setSurfaceSize(const Size(390, 1000));
+      addTearDown(() => tester.binding.setSurfaceSize(null));
+      await tester.pumpWidget(
+        ShadApp(
+          theme: lightShadTheme,
+          home: BlocProvider(
+            create: (_) => AuthBloc(),
+            child: const SigninScreen(),
+          ),
+        ),
+      );
+      final fields = find.byType(EditableText);
+      await tester.enterText(fields.at(0), 'guest@example.org');
+      await tester.enterText(fields.at(1), 'password');
+      await tester.ensureVisible(find.text('Sign in'));
+      await tester.tap(find.text('Sign in'));
+      await tester.pumpAndSettle();
+
+      expect(requests.single.path, '/auth/signin');
+      expect(requests.single.data, {
+        'email': 'guest@example.org',
+        'password': 'password',
+      });
+      expect(
+        find.text('Use an eligible MRIIRS faculty email.'),
+        findsOneWidget,
+      );
+    },
+  );
 }

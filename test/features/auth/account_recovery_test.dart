@@ -37,18 +37,15 @@ void main() {
 
     await tester.tap(find.text('Send reset code'));
     await tester.pumpAndSettle();
-    expect(
-      find.text('Enter your faculty email at mriu.edu.in.'),
-      findsOneWidget,
-    );
+    expect(find.text('Enter a valid email address.'), findsOneWidget);
     expect(requests, isEmpty);
     expect(find.text('Verification code'), findsNothing);
 
-    await tester.enterText(find.byType(EditableText), 'faculty@mriu.edu.in');
+    await tester.enterText(find.byType(EditableText), 'guest@example.org');
     await tester.tap(find.text('Send reset code'));
     await tester.pumpAndSettle();
     expect(requests.single.path, '/auth/recovery/request');
-    expect(requests.single.data, {'email': 'faculty@mriu.edu.in'});
+    expect(requests.single.data, {'email': 'guest@example.org'});
     expect(find.text('Set new password'), findsOneWidget);
 
     final fields = find.byType(EditableText);
@@ -67,7 +64,7 @@ void main() {
     await tester.pumpAndSettle();
     expect(requests.last.path, '/auth/recovery/confirm');
     expect(requests.last.data, {
-      'email': 'faculty@mriu.edu.in',
+      'email': 'guest@example.org',
       'code': '012345',
       'password': 'new password 1',
       'confirm_password': 'new password 1',

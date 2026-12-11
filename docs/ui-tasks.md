@@ -23,7 +23,7 @@ The user adds tasks at the bottom of the table. The agent updates statuses and t
 | F04d | Fix physical-device findings | [~] | - | Landing, shared inputs, email handling, API errors and device checklist |
 | F04d-1 | Trace landing buttons and verify auth routes | [x] | - | Both taps navigate in production-router tests. Device trace pending |
 | F04d-2 | Apply Stitch shared text input styling | [x] | - | Field size, focus and larger text |
-| F04d-3 | Leave email domain enforcement to the server | [ ] | T06 | Outside-domain email reaches the API |
+| F04d-3 | Leave email domain enforcement to the server | [x] | T06 | Outside-domain email reaches the API |
 | F04d-4 | Normalize auth errors and optional phone payload | [ ] | T23 | Both error shapes are safe and phone is omitted when absent |
 | F04d-5 | Document physical iPhone verification | [ ] | - | Exact operator steps and diagnostic expectations |
 | F05 | Avatar: optional photo step after OTP, change/remove on Profile, `AppAvatar` used app-wide | [ ] | T07b-T07d | Crop/compress under 2 MB; presigned upload per contract; null avatar shows initials |
@@ -74,6 +74,11 @@ Live trip tracking · Google photo import · Google login.
 
 
 ## Handoff notes (newest first; one entry per session)
+
+### 2026-12-12 — F04d-3 — server-owned email eligibility
+- Sign in, Sign up and recovery validate email shape only. `MRIDE_INSTITUTE_DOMAIN` supplies the shared placeholder. Auth maps `email_domain_not_allowed` to the faculty eligibility message.
+- All 73 tests passed. Analysis reported the existing 23 issues. Mocked sign-in and recovery requests verified that an outside-domain address reaches the API.
+- iPhone check: submit a valid outside-domain test email and confirm the form waits for the response and then shows the server-policy message.
 
 ### 2026-12-12 — F04d-2 — shared inputs complete
 - Updated AppInput across auth and recovery with a 48dp minimum, 16sp text, 12sp semibold label, 12dp radius, 1dp border and soft primary focus ring. Leading-icon fields start text at 48dp.

@@ -4,6 +4,7 @@ import 'package:dio/dio.dart';
 import 'package:flutter_bloc/flutter_bloc.dart';
 
 import '../../../../core/network/dio_client.dart';
+import '../../domain/auth_email.dart';
 
 enum RecoveryStep { email, reset, complete }
 
@@ -39,11 +40,6 @@ class AccountRecoveryCubit extends Cubit<AccountRecoveryState> {
       _ownsClient = client == null,
       super(const AccountRecoveryState());
 
-  static const instituteDomain = String.fromEnvironment(
-    'MRIDE_INSTITUTE_DOMAIN',
-    defaultValue: 'mriu.edu.in',
-  );
-
   final Dio _client;
   final bool _ownsClient;
   final _cancelToken = CancelToken();
@@ -56,12 +52,9 @@ class AccountRecoveryCubit extends Cubit<AccountRecoveryState> {
       return;
     }
     final email = input.trim();
-    final address = email.split('@');
-    if (address.length != 2 ||
-        address.first.isEmpty ||
-        address.last.toLowerCase() != instituteDomain.toLowerCase() ||
-        RegExp(r'\s').hasMatch(email)) {
-      _showError('Enter your faculty email at $instituteDomain.');
+    final validation = AuthEmail.validate(email);
+    if (validation != null) {
+      _showError(validation);
       return;
     }
 
@@ -133,7 +126,7 @@ class AccountRecoveryCubit extends Cubit<AccountRecoveryState> {
         400 when step == RecoveryStep.reset =>
           'Check the code and password. If the code expired, request a new one.',
         400 => 'Check your faculty email address and try again.',
-        403 => 'Use an eligible faculty email address.',
+        403 => AuthEmail.domainNotAllowed,
         413 => 'This request is too large. Check your entries.',
         429 => 'Too many requests. Try again shortly.',
         null => 'Could not connect. Check your connection and try again.',

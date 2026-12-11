@@ -21,6 +21,14 @@ class ApiException implements Exception {
     this.retryAfterSeconds,
   });
 
+  String? get code {
+    final body = data;
+    if (body is! Map) return null;
+    final error = body['error'];
+    final value = error is Map ? error['code'] ?? body['code'] : body['code'];
+    return value is String ? value : null;
+  }
+
   @override
   String toString() => 'ApiException: $message (Status: $statusCode)';
 }

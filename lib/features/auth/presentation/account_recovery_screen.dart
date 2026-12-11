@@ -4,6 +4,7 @@ import 'package:go_router/go_router.dart';
 
 import '../../../shared/themes/shad_theme.dart';
 import '../../../shared/widgets/stitch_components.dart';
+import '../domain/auth_email.dart';
 import 'bloc/account_recovery_cubit.dart';
 import 'components/auth_layout.dart';
 
@@ -109,8 +110,8 @@ class _AccountRecoveryScreenState extends State<AccountRecoveryScreen> {
                 ),
               ] else if (!isComplete)
                 AppInput(
-                  label:
-                      'Institute email · name@${AccountRecoveryCubit.instituteDomain}',
+                  label: 'Institute email',
+                  hint: AuthEmail.hint,
                   icon: Icons.mail_outline_rounded,
                   keyboardType: TextInputType.emailAddress,
                   controller: _email,

@@ -8,6 +8,7 @@ import 'package:url_launcher/url_launcher.dart';
 
 import '../../../shared/themes/shad_theme.dart';
 import '../../../shared/widgets/stitch_components.dart';
+import '../domain/auth_email.dart';
 import 'bloc/auth_bloc.dart';
 import 'bloc/auth_event.dart';
 import 'bloc/auth_state.dart';
@@ -21,10 +22,6 @@ class SignUpScreen extends StatefulWidget {
 }
 
 class _SignUpScreenState extends State<SignUpScreen> {
-  static const _domain = String.fromEnvironment(
-    'MRIDE_INSTITUTE_DOMAIN',
-    defaultValue: 'mriu.edu.in',
-  );
   // TODO(release): set the approved policy URLs in the app environment.
   static const _devTermsUrl = 'https://example.com/terms';
   static const _devPrivacyUrl = 'https://example.com/privacy';
@@ -186,20 +183,11 @@ class _SignUpScreenState extends State<SignUpScreen> {
                 gap,
                 AppInput(
                   label: 'Institute email',
-                  hint: 'name@$_domain',
+                  hint: AuthEmail.hint,
                   icon: Icons.mail_outline_rounded,
                   controller: _email,
                   keyboardType: TextInputType.emailAddress,
-                  validator: (value) {
-                    final email = (value ?? '').trim();
-                    final parts = email.split('@');
-                    return parts.length == 2 &&
-                            parts.first.isNotEmpty &&
-                            parts.last.toLowerCase() == _domain.toLowerCase() &&
-                            !RegExp(r'\s').hasMatch(email)
-                        ? null
-                        : 'Enter your faculty email at $_domain.';
-                  },
+                  validator: AuthEmail.validate,
                 ),
                 const SizedBox(height: StitchSpace.xs),
                 Text(

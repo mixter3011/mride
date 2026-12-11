@@ -8,6 +8,7 @@ import 'package:go_router/go_router.dart';
 
 import '../../../shared/themes/shad_theme.dart';
 import '../../../shared/widgets/stitch_components.dart';
+import '../domain/auth_email.dart';
 import 'bloc/auth_bloc.dart';
 import 'bloc/auth_event.dart';
 import 'bloc/auth_state.dart';
@@ -22,11 +23,6 @@ class SigninScreen extends StatefulWidget {
 }
 
 class _SigninScreenState extends State<SigninScreen> {
-  static const _domain = String.fromEnvironment(
-    'MRIDE_INSTITUTE_DOMAIN',
-    defaultValue: 'mriu.edu.in',
-  );
-
   final _formKey = GlobalKey<FormState>();
   final _email = TextEditingController();
   final _password = TextEditingController();
@@ -73,18 +69,6 @@ class _SigninScreenState extends State<SigninScreen> {
     } finally {
       if (mounted) setState(() => _preparing = false);
     }
-  }
-
-  String? _validateEmail(String? value) {
-    final email = value?.trim() ?? '';
-    final parts = email.split('@');
-    if (parts.length != 2 ||
-        parts.first.isEmpty ||
-        parts.last.toLowerCase() != _domain.toLowerCase() ||
-        RegExp(r'\s').hasMatch(email)) {
-      return 'Enter your faculty email at $_domain.';
-    }
-    return null;
   }
 
   Future<void> _onAuthState(BuildContext context, AuthState state) async {
@@ -141,11 +125,11 @@ class _SigninScreenState extends State<SigninScreen> {
                   children: [
                     AppInput(
                       label: 'Faculty email',
-                      hint: 'name@$_domain',
+                      hint: AuthEmail.hint,
                       icon: Icons.mail_outline_rounded,
                       controller: _email,
                       keyboardType: TextInputType.emailAddress,
-                      validator: _validateEmail,
+                      validator: AuthEmail.validate,
                     ),
                     const SizedBox(height: StitchSpace.sm),
                     AppInput(
