@@ -7,7 +7,6 @@ import 'package:google_maps_flutter/google_maps_flutter.dart';
 import 'package:mride/features/home/presentation/bloc/home_cubit.dart';
 import 'package:mride/features/home/presentation/bloc/home_state.dart';
 import 'package:mride/features/home/presentation/bloc/toggle_cubit.dart';
-import 'package:mride/features/home/presentation/components/greeting.dart';
 import 'package:mride/features/home/presentation/components/home_top_bar.dart';
 import 'package:mride/features/home/presentation/components/nearby_rides_sheet.dart';
 import 'package:mride/features/home/presentation/components/ride_search_bar.dart';
@@ -473,8 +472,12 @@ class _HomeScreenState extends State<HomeScreen> {
           onSelect: (item) =>
               context.read<HomeCubit>().selectRide(item.id, panCamera: true),
           onJoin: _confirmAndJoin,
-          onDetails: (item) =>
-              showHomeRideDetails(context, item.data, isJoined: item.isOwn),
+          onDetails: (item) async {
+            await context.push('/rides/${item.id}', extra: item.data);
+            if (context.mounted) {
+              context.read<HomeCubit>().refreshRides();
+            }
+          },
           onOfferRide: () => context.read<ToggleCubit>().switchToOffer(),
           onRetry: () => context.read<HomeCubit>().refreshRides(),
           onClearSearch: () => context.read<HomeCubit>().clearSearch(),

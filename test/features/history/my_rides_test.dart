@@ -60,7 +60,7 @@ class _FakeRideService extends RideService {
   }
 
   @override
-  Future<bool> leaveRide(int rideId) async => true;
+  Future<bool> leaveRide(int rideId, {String? idempotencyKey}) async => true;
 }
 
 RideData _sampleRide({

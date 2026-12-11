@@ -104,12 +104,17 @@ class RideService {
     }
   }
 
-  Future<bool> joinRide(int rideId) async {
+  Future<bool> joinRide(int rideId, {String? idempotencyKey}) async {
     try {
-      final response = await _client.post('/ride/$rideId/join');
+      final response = await _client.post(
+        '/ride/$rideId/join',
+        options: idempotencyKey == null
+            ? null
+            : Options(headers: {'Idempotency-Key': idempotencyKey}),
+      );
       return response.statusCode == 200 || response.statusCode == 201;
     } catch (e) {
-      throw Exception('Failed to join ride: $e');
+      throw _mapDioError(e, 'Could not join this ride.');
     }
   }
 
@@ -327,13 +332,92 @@ class RideService {
     }
   }
 
-  Future<bool> leaveRide(int rideId) async {
+  Future<bool> leaveRide(int rideId, {String? idempotencyKey}) async {
     try {
-      final response = await _client.delete('/ride/$rideId/leave');
+      final response = await _client.delete(
+        '/ride/$rideId/leave',
+        options: idempotencyKey == null
+            ? null
+            : Options(headers: {'Idempotency-Key': idempotencyKey}),
+      );
       return response.statusCode == 200 || response.statusCode == 204;
     } catch (e) {
-      throw Exception('Failed to leave ride: $e');
+      throw _mapDioError(e, 'Could not leave this ride.');
     }
+  }
+
+  /// Cancels/deletes a ride owned by the driver (`DELETE /ride/{id}/delete`).
+  Future<bool> deleteRide(int rideId) async {
+    try {
+      final response = await _client.delete('/ride/$rideId/delete');
+      return response.statusCode == 200 || response.statusCode == 204;
+    } catch (e) {
+      throw _mapDioError(e, 'Could not cancel this ride.');
+    }
+  }
+
+  Future<bool> startRide(int rideId) async {
+    try {
+      final response = await _client.post('/ride/$rideId/start');
+      return response.statusCode == 200;
+    } catch (e) {
+      throw _mapDioError(e, 'Could not start this ride.');
+    }
+  }
+
+  Future<bool> completeRide(int rideId) async {
+    try {
+      final response = await _client.post('/ride/$rideId/complete');
+      return response.statusCode == 200;
+    } catch (e) {
+      throw _mapDioError(e, 'Could not complete this ride.');
+    }
+  }
+
+  /// Reads the driver verification summary for an active joined passenger.
+  /// Returns null when unavailable/404.
+  Future<DriverVerificationSummary?> getDriverVerification(int rideId) async {
+    try {
+      final response = await _client.get('/rides/$rideId/driver-verification');
+      if (response.statusCode == 200 && response.data is Map<String, dynamic>) {
+        final data = response.data['data'];
+        if (data is Map<String, dynamic>) {
+          return DriverVerificationSummary.fromJson(data);
+        }
+      }
+      return null;
+    } on DioException catch (e) {
+      if (e.response?.statusCode == 404 || e.response?.statusCode == 400) {
+        return null;
+      }
+      return null;
+    } catch (_) {
+      return null;
+    }
+  }
+
+  /// Resolves a ride by ID from the documented list endpoints (`/rides/my`,
+  /// `/rides/active`, `/rides/all`) because `GET /ride/{id}` is not registered
+  /// in the backend router (see contract-changes.md T22). Returns null when
+  /// the ride is missing or inaccessible.
+  Future<RideData?> findRideById(int rideId) async {
+    for (final path in const ['/rides/my', '/rides/active', '/rides/all']) {
+      try {
+        final response = await _client.get(path);
+        if (response.statusCode == 200 &&
+            response.data is Map<String, dynamic>) {
+          final rawList = response.data['data'] as List<dynamic>? ?? const [];
+          for (final item in rawList.whereType<Map<String, dynamic>>()) {
+            final parsed = RideData.fromJson(item);
+            if (parsed.ride.id == rideId) return parsed;
+          }
+        }
+      } catch (e) {
+        final mapped = _mapDioError(e, 'Could not load ride.');
+        if (mapped.isOffline) throw mapped;
+      }
+    }
+    return null;
   }
 
   Future<RideHistoryPage> getRideHistory({
@@ -428,9 +512,60 @@ class NearbyRidesResponse {
   }
 }
 
+class DriverVerificationSummary {
+  const DriverVerificationSummary({
+    required this.verified,
+    this.vehicleModel,
+    this.maskedPlate,
+    this.licenceExpiresOn,
+    this.registrationExpiresOn,
+    this.insuranceExpiresOn,
+  });
+
+  final bool verified;
+  final String? vehicleModel;
+  final String? maskedPlate;
+  final String? licenceExpiresOn;
+  final String? registrationExpiresOn;
+  final String? insuranceExpiresOn;
+
+  factory DriverVerificationSummary.fromJson(Map<String, dynamic> json) {
+    return DriverVerificationSummary(
+      verified: json['verified'] == true,
+      vehicleModel: json['vehicle_model'] as String?,
+      maskedPlate: json['masked_plate'] as String?,
+      licenceExpiresOn: json['licence_expires_on'] as String?,
+      registrationExpiresOn: json['registration_expires_on'] as String?,
+      insuranceExpiresOn: json['insurance_expires_on'] as String?,
+    );
+  }
+}
+
+class RidePassenger {
+  const RidePassenger({
+    required this.id,
+    required this.fullName,
+    this.avatarUrl,
+  });
+
+  final int id;
+  final String fullName;
+  final String? avatarUrl;
+
+  factory RidePassenger.fromJson(Map<String, dynamic> json) {
+    return RidePassenger(
+      id: (json['id'] as num?)?.toInt() ?? 0,
+      fullName:
+          (json['full_name'] as String?) ?? (json['name'] as String?) ?? '',
+      avatarUrl: json['avatar_url'] as String?,
+    );
+  }
+}
+
 class RideData {
   final Ride ride;
   final Driver driver;
+  final List<RidePassenger> joinedUsers;
   final int availableSeats;
   final bool hasPassengers;
   final double? headingDeg;
@@ -440,6 +575,7 @@ class RideData {
   RideData({
     required this.ride,
     required this.driver,
+    this.joinedUsers = const [],
     required this.availableSeats,
     this.hasPassengers = false,
     this.headingDeg,
@@ -448,9 +584,14 @@ class RideData {
   });
 
   factory RideData.fromJson(Map<String, dynamic> json) {
+    final rawJoined = json['joined_users'] as List<dynamic>? ?? const [];
     return RideData(
       ride: Ride.fromJson(json['ride']),
       driver: Driver.fromJson(json['driver']),
+      joinedUsers: rawJoined
+          .whereType<Map<String, dynamic>>()
+          .map(RidePassenger.fromJson)
+          .toList(growable: false),
       availableSeats: json['available_seats'],
       hasPassengers: json['has_passengers'] ?? false,
       headingDeg: (json['heading_deg'] as num?)?.toDouble(),

@@ -106,8 +106,11 @@ class HistoryScreenState extends State<HistoryScreen> {
                         onRefresh: () => context
                             .read<HistoryCubit>()
                             .loadMyRides(preserveTab: MyRidesTab.created),
-                        onViewRide: (ride) =>
-                            _showRideDetailSheet(context, ride, isDriver: true),
+                        onViewRide: (ride) => _openRideDetail(
+                          context,
+                          ride,
+                          tab: MyRidesTab.created,
+                        ),
                       ),
                       MyRidesTab.joined => _ActiveRidesList(
                         rides: state.joinedRides,
@@ -115,10 +118,10 @@ class HistoryScreenState extends State<HistoryScreen> {
                         onRefresh: () => context
                             .read<HistoryCubit>()
                             .loadMyRides(preserveTab: MyRidesTab.joined),
-                        onViewRide: (ride) => _showRideDetailSheet(
+                        onViewRide: (ride) => _openRideDetail(
                           context,
                           ride,
-                          isDriver: false,
+                          tab: MyRidesTab.joined,
                         ),
                         onLeaveRide: (ride) => _confirmLeaveRide(context, ride),
                       ),
@@ -175,119 +178,16 @@ class HistoryScreenState extends State<HistoryScreen> {
     }
   }
 
-  void _showRideDetailSheet(
+  Future<void> _openRideDetail(
     BuildContext context,
     RideData rideData, {
-    required bool isDriver,
-  }) {
-    final palette = StitchPalette.of(context);
-    final ride = rideData.ride;
-    final bookedSeats = (ride.passengerCount - rideData.availableSeats).clamp(
-      0,
-      ride.passengerCount,
-    );
-
-    showModalBottomSheet<void>(
-      context: context,
-      isScrollControlled: true,
-      backgroundColor: palette[StitchColor.surfaceContainerLowest],
-      shape: const RoundedRectangleBorder(
-        borderRadius: BorderRadius.vertical(top: Radius.circular(24)),
-      ),
-      builder: (sheetContext) => SafeArea(
-        top: false,
-        child: Padding(
-          padding: const EdgeInsets.all(StitchSpace.lg),
-          child: Column(
-            mainAxisSize: MainAxisSize.min,
-            crossAxisAlignment: CrossAxisAlignment.stretch,
-            children: [
-              Row(
-                children: [
-                  _statusChipFor(ride.status),
-                  const Spacer(),
-                  if (ride.price > 0)
-                    Text(
-                      _formatPricePerSeat(ride.price),
-                      style: StitchText.titleMd.copyWith(
-                        color: palette[StitchColor.primary],
-                      ),
-                    ),
-                ],
-              ),
-              const SizedBox(height: StitchSpace.md),
-              Text(
-                '${ride.fromLocation} → ${ride.toLocation}',
-                style: StitchText.titleLg.copyWith(
-                  color: palette[StitchColor.onSurface],
-                ),
-              ),
-              const SizedBox(height: StitchSpace.xs),
-              Text(
-                '${_formatDeparture(ride.departureTime)} • $bookedSeats of ${ride.passengerCount} seats booked',
-                style: StitchText.bodyMd.copyWith(
-                  color: palette[StitchColor.onSurfaceVariant],
-                ),
-              ),
-              const SizedBox(height: StitchSpace.md),
-              if (ride.carModel.isNotEmpty)
-                Row(
-                  children: [
-                    Icon(
-                      Icons.directions_car_rounded,
-                      size: StitchSpace.icon,
-                      color: palette[StitchColor.onSurfaceVariant],
-                    ),
-                    const SizedBox(width: StitchSpace.sm),
-                    Expanded(
-                      child: Text(
-                        ride.carModel,
-                        style: StitchText.bodyMd.copyWith(
-                          color: palette[StitchColor.onSurface],
-                        ),
-                      ),
-                    ),
-                    if (ride.carNumber.isNotEmpty)
-                      Text(
-                        ride.carNumber,
-                        style: StitchText.monoMd.copyWith(
-                          color: palette[StitchColor.onSurfaceVariant],
-                        ),
-                      ),
-                  ],
-                ),
-              const SizedBox(height: StitchSpace.lg),
-              Row(
-                children: [
-                  Expanded(
-                    child: AppButton(
-                      label: 'Open chat',
-                      onPressed: () {
-                        Navigator.of(sheetContext).pop();
-                        context.push('/chat/${ride.id}');
-                      },
-                    ),
-                  ),
-                  if (!isDriver) ...[
-                    const SizedBox(width: StitchSpace.sm),
-                    Expanded(
-                      child: AppButton(
-                        label: 'Leave ride',
-                        secondary: true,
-                        onPressed: () {
-                          Navigator.of(sheetContext).pop();
-                          _confirmLeaveRide(context, rideData);
-                        },
-                      ),
-                    ),
-                  ],
-                ],
-              ),
-            ],
-          ),
-        ),
-      ),
-    );
+    required MyRidesTab tab,
+  }) async {
+    final cubit = context.read<HistoryCubit>();
+    await context.push('/rides/${rideData.ride.id}', extra: rideData);
+    if (context.mounted) {
+      await cubit.loadMyRides(preserveTab: tab);
+    }
   }
 }
 

@@ -2,14 +2,19 @@ import 'package:flutter/material.dart';
 import 'package:flutter_bloc/flutter_bloc.dart';
 import 'package:go_router/go_router.dart';
 import 'package:mride/core/services/location.dart';
+import 'package:mride/core/services/ride.dart';
+import 'package:mride/core/services/route_polyline_cache.dart';
 import 'package:mride/features/auth/auth_routes.dart';
 import 'package:mride/features/chat/chat_route.dart';
 import 'package:mride/features/history/history_routes.dart';
+import 'package:mride/features/home/domain/repositories/user_repository.dart';
 import 'package:mride/features/home/home_routes.dart';
 import 'package:mride/features/location_search/data/places_repository.dart';
 import 'package:mride/features/location_search/domain/place_item.dart';
 import 'package:mride/features/location_search/presentation/bloc/location_search_cubit.dart';
 import 'package:mride/features/location_search/presentation/location_search_screen.dart';
+import 'package:mride/features/rides/presentation/bloc/ride_detail_cubit.dart';
+import 'package:mride/features/rides/presentation/ride_detail_screen.dart';
 import 'package:mride/features/settings/settings_route.dart';
 import 'package:mride/features/splash/presentation/splash_screen.dart';
 import 'package:mride/features/subscriptions/subscription_route.dart';
@@ -156,14 +161,36 @@ class AppRouter {
         GoRoute(
           path: '/rides/:rideId',
           name: 'ride-detail',
-          pageBuilder: (context, state) => _buildPageWithTransition(
-            context,
-            state,
-            (topLevelOverrides?['/rides/:rideId'] ??
-                (ctx, st) => RideDeepLinkStubScreen(
-                  rideId: st.pathParameters['rideId'] ?? '',
-                ))(context, state),
-          ),
+          pageBuilder: (context, state) {
+            final override = topLevelOverrides?['/rides/:rideId'];
+            final rawId = state.pathParameters['rideId'] ?? '';
+            final parsedId = int.tryParse(rawId);
+            final Widget child;
+            if (override != null) {
+              child = override(context, state);
+            } else if (parsedId == null ||
+                !getIt.isRegistered<RideService>() ||
+                !getIt.isRegistered<UserRepository>()) {
+              child = RideDeepLinkStubScreen(rideId: rawId);
+            } else {
+              final initialRide = state.extra is RideData
+                  ? state.extra as RideData
+                  : null;
+              child = BlocProvider(
+                create: (_) => RideDetailCubit(
+                  rideId: parsedId,
+                  rideService: getIt<RideService>(),
+                  userRepository: getIt<UserRepository>(),
+                  routeCache: getIt.isRegistered<RoutePolylineCache>()
+                      ? getIt<RoutePolylineCache>()
+                      : null,
+                  initialRide: initialRide,
+                )..load(),
+                child: RideDetailScreen(rideId: parsedId),
+              );
+            }
+            return _buildPageWithTransition(context, state, child);
+          },
         ),
       ],
       errorBuilder: (context, state) {
