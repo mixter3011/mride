@@ -21,11 +21,11 @@ The user adds tasks at the bottom of the table. The agent updates statuses and t
 | F04b | Stitch signup with consent and documented fields | [x] | T06a | Mobile required, policy links configurable, 8-character minimum |
 | F04c | Stitch OTP and linear recovery | [x] | T06c–T06e | Code entry, resend wait, generic error and password reset |
 | F04d | Fix physical-device findings | [~] | - | Landing, shared inputs, email handling, API errors and device checklist |
-| F04d-1 | Trace landing buttons and verify auth routes | [x] | - | Both taps navigate in production-router tests. Device trace pending |
+| F04d-1 | Trace landing buttons and verify auth routes | [~] | - | Both taps navigate in production-router tests. Device trace pending |
 | F04d-2 | Apply Stitch shared text input styling | [x] | - | Field size, focus and larger text |
 | F04d-3 | Leave email domain enforcement to the server | [x] | T06 | Outside-domain email reaches the API |
 | F04d-4 | Normalize auth errors and optional phone payload | [x] | T23 | Both error shapes are safe and phone is omitted when absent |
-| F04d-5 | Document physical iPhone verification | [ ] | - | Exact operator steps and diagnostic expectations |
+| F04d-5 | Document physical iPhone verification | [x] | - | Exact operator steps and diagnostic expectations |
 | F05 | Avatar: optional photo step after OTP, change/remove on Profile, `AppAvatar` used app-wide | [ ] | T07b-T07d | Crop/compress under 2 MB; presigned upload per contract; null avatar shows initials |
 | F06 | Home map + rides per Stitch: Offer/Request control, single location card, nearby cards, map car markers (rotated by `heading_deg`, idle pulse, time chip), card<->marker sync, own rides pinned with role chip, route line for the selected ride (cached, never on pan) | [x] | T02, T09 (done) | Joined ride shows in the nearby list; <= ~20 animated markers; route is requested once per origin/destination pair and cached; empty state has an action; cubit mapping tests |
 | F06a | Home layout per Stitch: Request/Offer control, single location card, draggable nearby sheet with ride cards & empty state | [x] | T02, T09 | Layout matches Stitch in light/dark; own rides pinned with role chip; empty state has "Offer a ride"; tests pass |
@@ -74,6 +74,17 @@ Live trip tracking · Google photo import · Google login.
 
 
 ## Handoff notes (newest first; one entry per session)
+
+### 2026-12-12 — F04d-5 — physical iPhone checklist
+
+1. On the Mac, run `git branch --show-current` and `git log -1 --oneline`. Confirm the branch is `frontend-redesign` and includes all F04d commits. Connect the iPhone, unlock it, run `flutter devices`, then run `flutter run -d <iphone-id>` from the repository. Stop any previous run and launch this debug build with the terminal attached.
+2. If already signed in, log out from Profile. Return to the screen showing the campus illustration, “Share your commute. Split the cost.” and both faculty actions. If a different welcome screen appears, capture its title and the branch and commit you ran.
+3. Scroll if needed and tap **Sign in with faculty email** once. Expect `MRIDE landing tap → /sign-in`, GoRouter navigation to `/sign-in`, and the **Welcome back** form. Return using the back arrow. Tap **Create faculty account** once. Expect `MRIDE landing tap → /sign-up`, GoRouter navigation to `/sign-up`, and the **Create faculty account** form. If either tap fails, record the visible screen before and after, whether the tap line printed, and the next router line. Do not include credentials.
+4. At the default text size, focus an email or password field. Check the label above it, icon and text inset, rounded outline, and blue focus border and ring. Increase text size under **Settings > Accessibility > Display & Text Size > Larger Text**, reopen MRIDE, and repeat on Sign in, Sign up and **Forgot password?**. Check that fields grow, remain editable, and scroll clear of the keyboard. Repeat a focus check in dark mode.
+5. In Sign in, enter a well-formed outside-domain email you control and a password, then submit once. Expect a request followed by **Use an eligible MRIIRS faculty email** if the server rejects the domain. A syntactically malformed address should show **Enter a valid email address** before submission. Repeat the outside-domain check in recovery if using a test account.
+6. Check that Sign in has no Mobile number field and Sign up still shows it. In a test environment with the current signup contract, submit a valid faculty test account with a real test mobile number and consent. If the server replies with a legacy validation error, expect friendly inline feedback without internal type or field names.
+
+All 76 tests passed. Analysis reported the existing 23 issues. The widget suite exercises the real router and both signed-out CTAs. No physical device was tested. The batch remains open for the handset root cause. Keep the debug tap prints until the device trace identifies it, then remove them.
 
 ### 2026-12-12 — F04d-4 — safe errors and optional phone payloads
 - Structured errors preserve the code, safe message and retry wait. Legacy raw errors and internal validation details fall back to friendly text. Both request models omit blank or absent phone numbers.
