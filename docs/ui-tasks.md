@@ -22,7 +22,7 @@ The user adds tasks at the bottom of the table. The agent updates statuses and t
 | F04c | Stitch OTP and linear recovery | [x] | T06c–T06e | Code entry, resend wait, generic error and password reset |
 | F04d | Fix physical-device findings | [~] | - | Landing, shared inputs, email handling, API errors and device checklist |
 | F04d-1 | Trace landing buttons and verify auth routes | [x] | - | Both taps navigate in production-router tests. Device trace pending |
-| F04d-2 | Apply Stitch shared text input styling | [ ] | - | Field size, focus and larger text |
+| F04d-2 | Apply Stitch shared text input styling | [x] | - | Field size, focus and larger text |
 | F04d-3 | Leave email domain enforcement to the server | [ ] | T06 | Outside-domain email reaches the API |
 | F04d-4 | Normalize auth errors and optional phone payload | [ ] | T23 | Both error shapes are safe and phone is omitted when absent |
 | F04d-5 | Document physical iPhone verification | [ ] | - | Exact operator steps and diagnostic expectations |
@@ -74,6 +74,11 @@ Live trip tracking · Google photo import · Google login.
 
 
 ## Handoff notes (newest first; one entry per session)
+
+### 2026-12-12 — F04d-2 — shared inputs complete
+- Updated AppInput across auth and recovery with a 48dp minimum, 16sp text, 12sp semibold label, 12dp radius, 1dp border and soft primary focus ring. Leading-icon fields start text at 48dp.
+- All 72 tests passed. Analysis reported 23 existing issues. Widget tests checked geometry and focus at standard size and editable growth at doubled text size in dark mode.
+- iPhone check: inspect and focus email/password across Sign in, Sign up and recovery at standard and larger text sizes.
 
 ### 2026-12-12 — F04d-1 — landing routing instrumented
 - Traced both callbacks: enabled without Bloc gating, no covering Stack or IgnorePointer on the landing, registered signIn/signUp names, and no auth-entry redirect. Only one welcome landing is registered. Both taps worked before the patch in real-router widget tests at 375 × 667.

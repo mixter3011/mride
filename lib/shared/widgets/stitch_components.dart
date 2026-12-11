@@ -257,15 +257,43 @@ class AppInput extends StatelessWidget {
                       size: StitchSpace.icon,
                       color: palette[StitchColor.outline],
                     ),
+              constraints: const BoxConstraints(
+                minHeight: StitchSpace.touchTarget - 2 * StitchSpace.divider,
+              ),
+              style: StitchText.bodyLg.copyWith(
+                color: palette[StitchColor.onSurface],
+              ),
+              placeholderStyle: StitchText.bodyLg.copyWith(
+                color: palette[StitchColor.onSurfaceVariant],
+              ),
+              padding: EdgeInsets.symmetric(
+                horizontal:
+                    (icon == null ? StitchSpace.md : StitchSpace.lg) -
+                    StitchSpace.divider,
+              ),
+              inputPadding: const EdgeInsets.symmetric(
+                vertical: StitchSpace.md - StitchSpace.divider,
+              ),
+              gap: StitchSpace.xxxl - StitchSpace.lg - StitchSpace.icon,
               decoration: ShadDecoration(
-                color:
-                    palette[palette.brightness == Brightness.light
-                        ? StitchColor.surfaceContainerLow
-                        : StitchColor.surfaceContainer],
+                color: palette[StitchColor.surfaceContainerLow],
                 border: ShadBorder.all(
                   color: palette[StitchColor.outlineVariant],
                   radius: StitchRadius.md,
+                  width: StitchSpace.divider,
                 ),
+                focusedBorder: ShadBorder.all(
+                  color: palette[StitchColor.primary],
+                  radius: StitchRadius.md,
+                  width: StitchSpace.divider,
+                ),
+                secondaryBorder: ShadBorder.none,
+                secondaryFocusedBorder: ShadBorder.all(
+                  color: palette[StitchColor.primary].withValues(alpha: 0.2),
+                  radius: StitchRadius.md,
+                  width: 2 * StitchSpace.divider,
+                ),
+                disableSecondaryBorder: false,
               ),
             ),
           ),
