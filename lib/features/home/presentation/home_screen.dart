@@ -34,6 +34,8 @@ class _HomeScreenState extends State<HomeScreen> {
   double _sheetExtent = 0.36;
   Set<Marker> _carMarkers = const {};
   List<CarMarkerSpec> _markerSpecs = const [];
+  List<LatLng> _offerPreviewPoints = const [];
+  bool _offerPreviewIsFallback = false;
   String _lastMarkerSignature = '';
   Timer? _pulseTimer;
   int _pulseStep = 0;
@@ -326,7 +328,16 @@ class _HomeScreenState extends State<HomeScreen> {
                       BlocBuilder<ToggleCubit, ToggleState>(
                         builder: (context, toggle) {
                           if (toggle is ToggleOffer) {
-                            return const RideOfferForm(shouldClose: false);
+                            return RideOfferForm(
+                              shouldClose: false,
+                              onRoutePreviewChanged: (points, isFallback) {
+                                if (!mounted) return;
+                                setState(() {
+                                  _offerPreviewPoints = points;
+                                  _offerPreviewIsFallback = isFallback;
+                                });
+                              },
+                            );
                           }
                           if (toggle is ToggleOfferClosing) {
                             return const RideOfferForm(shouldClose: true);
@@ -376,6 +387,18 @@ class _HomeScreenState extends State<HomeScreen> {
           startCap: Cap.roundCap,
           endCap: Cap.roundCap,
           patterns: loaded.selectedRouteIsFallback
+              ? [PatternItem.dash(16), PatternItem.gap(10)]
+              : const [],
+        ),
+      if (_offerPreviewPoints.length >= 2)
+        Polyline(
+          polylineId: const PolylineId('offer_preview_route'),
+          points: _offerPreviewPoints,
+          color: palette[StitchColor.primary],
+          width: 4,
+          startCap: Cap.roundCap,
+          endCap: Cap.roundCap,
+          patterns: _offerPreviewIsFallback
               ? [PatternItem.dash(16), PatternItem.gap(10)]
               : const [],
         ),

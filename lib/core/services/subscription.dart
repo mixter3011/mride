@@ -6,7 +6,10 @@ import 'package:mride/injection.dart';
 import 'chat_service.dart';
 
 class SubscriptionService {
-  final DioClient _dioClient = getIt<DioClient>();
+  SubscriptionService({DioClient? dioClient}) : _dioClient = dioClient;
+
+  DioClient? _dioClient;
+  DioClient get _client => _dioClient ??= getIt<DioClient>();
 
   Future<SubscriptionResp> createSubscription({
     required String title,
@@ -25,7 +28,7 @@ class SubscriptionService {
     required int notificationTime,
   }) async {
     try {
-      final response = await _dioClient.post(
+      final response = await _client.post(
         '/subscription/create',
         data: {
           'title': title,
@@ -52,7 +55,7 @@ class SubscriptionService {
 
   Future<SubscriptionResp> getSubscription(int subscriptionId) async {
     try {
-      final response = await _dioClient.get('/subscription/$subscriptionId');
+      final response = await _client.get('/subscription/$subscriptionId');
       return SubscriptionResp.fromJson(response.data['data']);
     } catch (e) {
       throw Exception('Failed to get subscription: $e');
@@ -64,7 +67,7 @@ class SubscriptionService {
     Map<String, dynamic> updates,
   ) async {
     try {
-      final response = await _dioClient.put(
+      final response = await _client.put(
         '/subscription/$subscriptionId',
         data: updates,
       );
@@ -76,7 +79,7 @@ class SubscriptionService {
 
   Future<bool> deleteSubscription(int subscriptionId) async {
     try {
-      final response = await _dioClient.delete('/subscription/$subscriptionId');
+      final response = await _client.delete('/subscription/$subscriptionId');
       return response.statusCode == 200 || response.statusCode == 204;
     } catch (e) {
       throw Exception('Failed to delete subscription: $e');
@@ -85,7 +88,7 @@ class SubscriptionService {
 
   Future<bool> subscribeToRide(int subscriptionId) async {
     try {
-      final response = await _dioClient.post(
+      final response = await _client.post(
         '/subscription/$subscriptionId/subscribe',
       );
       return response.statusCode == 200 || response.statusCode == 201;
@@ -96,7 +99,7 @@ class SubscriptionService {
 
   Future<bool> unsubscribeFromRide(int subscriptionId) async {
     try {
-      final response = await _dioClient.delete(
+      final response = await _client.delete(
         '/subscription/$subscriptionId/unsubscribe',
       );
       return response.statusCode == 200 || response.statusCode == 204;
@@ -107,7 +110,7 @@ class SubscriptionService {
 
   Future<List<SubscriptionResp>> getMySubscriptions() async {
     try {
-      final response = await _dioClient.get('/subscriptions/my');
+      final response = await _client.get('/subscriptions/my');
       final List<dynamic> data = response.data['data'] ?? [];
       return data.map((json) => SubscriptionResp.fromJson(json)).toList();
     } catch (e) {
@@ -117,7 +120,7 @@ class SubscriptionService {
 
   Future<List<SubscriptionResp>> getMySubscribedRides() async {
     try {
-      final response = await _dioClient.get('/subscriptions/subscribed');
+      final response = await _client.get('/subscriptions/subscribed');
       final List<dynamic> data = response.data['data'] ?? [];
       return data.map((json) => SubscriptionResp.fromJson(json)).toList();
     } catch (e) {
@@ -138,7 +141,7 @@ class SubscriptionService {
       if (departureTime != null) queryParams['departure_time'] = departureTime;
       if (weekDay != null) queryParams['weekday'] = weekDay;
 
-      final response = await _dioClient.get(
+      final response = await _client.get(
         '/subscriptions/search',
         queryParameters: queryParams,
       );
@@ -169,7 +172,7 @@ class SubscriptionService {
         if (weekDay != null) 'weekday': weekDay,
       };
 
-      final response = await _dioClient.get(
+      final response = await _client.get(
         '/subscriptions/nearby',
         queryParameters: queryParams,
       );
@@ -182,7 +185,7 @@ class SubscriptionService {
 
   Future<List<SubscriptionResp>> getAllSubscriptions() async {
     try {
-      final response = await _dioClient.get('/subscriptions/all');
+      final response = await _client.get('/subscriptions/all');
       final List<dynamic> data = response.data['data'] ?? [];
       return data.map((json) => SubscriptionResp.fromJson(json)).toList();
     } catch (e) {
@@ -192,7 +195,7 @@ class SubscriptionService {
 
   Future<SubscriptionStats> getSubscriptionStats() async {
     try {
-      final response = await _dioClient.get('/subscriptions/stats');
+      final response = await _client.get('/subscriptions/stats');
       return SubscriptionStats.fromJson(response.data['data']);
     } catch (e) {
       throw Exception('Failed to get subscription stats: $e');
@@ -201,7 +204,7 @@ class SubscriptionService {
 
   Future<bool> toggleNotifications(int subscriptionId, bool enabled) async {
     try {
-      final response = await _dioClient.post(
+      final response = await _client.post(
         '/subscription/$subscriptionId/notifications/toggle',
         data: {'enabled': enabled},
       );
@@ -217,7 +220,7 @@ class SubscriptionService {
     int offset = 0,
   }) async {
     try {
-      final response = await _dioClient.get(
+      final response = await _client.get(
         '/subscription/$subscriptionId/chat/history',
         queryParameters: {'limit': limit, 'offset': offset},
       );
@@ -237,7 +240,7 @@ class SubscriptionService {
     String message,
   ) async {
     try {
-      final response = await _dioClient.post(
+      final response = await _client.post(
         '/subscription/$subscriptionId/chat/send',
         data: {'message': message},
       );
@@ -254,7 +257,7 @@ class SubscriptionService {
 
   Future<bool> markSubscriptionChatAsRead(int subscriptionId) async {
     try {
-      final response = await _dioClient.post(
+      final response = await _client.post(
         '/subscription/$subscriptionId/chat/mark-read',
       );
       return response.statusCode == 200;
@@ -265,7 +268,7 @@ class SubscriptionService {
 
   Future<List<SubscriptionChatRoomInfo>> getSubscriptionChats() async {
     try {
-      final response = await _dioClient.get('/subscription-chats');
+      final response = await _client.get('/subscription-chats');
 
       if (response.statusCode == 200) {
         final List<dynamic> chatRooms =

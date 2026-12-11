@@ -4,11 +4,73 @@ import 'package:mride/injection.dart';
 
 import '../utils/ride_filter.dart';
 
+class RideApiException implements Exception {
+  const RideApiException({
+    required this.message,
+    this.code,
+    this.statusCode,
+    this.isOffline = false,
+  });
+
+  final String message;
+  final String? code;
+  final int? statusCode;
+  final bool isOffline;
+
+  @override
+  String toString() => message;
+}
+
 class RideService {
   RideService({DioClient? dioClient}) : _dioClient = dioClient;
 
   DioClient? _dioClient;
   DioClient get _client => _dioClient ??= getIt<DioClient>();
+
+  RideApiException _mapDioError(Object error, String fallbackMessage) {
+    if (error is DioException) {
+      if (error.type == DioExceptionType.connectionError ||
+          error.type == DioExceptionType.connectionTimeout ||
+          error.type == DioExceptionType.receiveTimeout ||
+          error.type == DioExceptionType.sendTimeout) {
+        return const RideApiException(
+          message: 'You are offline. Reconnect to book or message.',
+          isOffline: true,
+        );
+      }
+      final status = error.response?.statusCode;
+      final body = error.response?.data;
+      String? code;
+      String? serverMsg;
+      if (body is Map<String, dynamic>) {
+        final err = body['error'];
+        if (err is Map<String, dynamic>) {
+          code = err['code'] as String?;
+          serverMsg = err['message'] as String?;
+        } else if (err is String) {
+          serverMsg = err;
+        }
+        code ??= body['code'] as String?;
+        serverMsg ??= body['message'] as String?;
+      }
+      return RideApiException(
+        message: serverMsg ?? fallbackMessage,
+        code: code,
+        statusCode: status,
+      );
+    }
+    if (error is RideApiException) return error;
+    final lower = error.toString().toLowerCase();
+    if (lower.contains('socketexception') ||
+        lower.contains('connection') ||
+        lower.contains('offline')) {
+      return const RideApiException(
+        message: 'You are offline. Reconnect to book or message.',
+        isOffline: true,
+      );
+    }
+    return RideApiException(message: fallbackMessage);
+  }
 
   Future<bool> createRide({
     required String carNumber,
@@ -18,6 +80,7 @@ class RideService {
     required String fromLocation,
     required String toLocation,
     required DateTime departureTime,
+    String? idempotencyKey,
   }) async {
     try {
       final response = await _client.post(
@@ -31,10 +94,13 @@ class RideService {
           'to_location': toLocation,
           'departure_time': departureTime.toUtc().toIso8601String(),
         },
+        options: idempotencyKey == null
+            ? null
+            : Options(headers: {'Idempotency-Key': idempotencyKey}),
       );
       return response.statusCode == 200 || response.statusCode == 201;
     } catch (e) {
-      throw Exception('Failed to create ride: $e');
+      throw _mapDioError(e, 'Could not create this ride right now.');
     }
   }
 

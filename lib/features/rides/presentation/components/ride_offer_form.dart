@@ -1,925 +1,1101 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_bloc/flutter_bloc.dart';
+import 'package:go_router/go_router.dart';
 import 'package:google_maps_flutter/google_maps_flutter.dart';
 import 'package:mride/core/services/location.dart';
-import 'package:mride/core/services/location_cache.dart';
 import 'package:mride/core/services/ride.dart';
-import 'package:mride/shared/themes/app_colors.dart';
+import 'package:mride/core/services/route_polyline_cache.dart';
+import 'package:mride/core/services/subscription.dart';
 import 'package:mride/features/home/presentation/bloc/home_cubit.dart';
-import 'package:shadcn_ui/shadcn_ui.dart';
-import 'package:awesome_snackbar_content/awesome_snackbar_content.dart';
+import 'package:mride/features/home/presentation/bloc/home_state.dart';
+import 'package:mride/features/home/presentation/home_ride_items.dart';
+import 'package:mride/features/location_search/domain/place_item.dart';
+import 'package:mride/features/rides/presentation/bloc/create_ride_cubit.dart';
+import 'package:mride/injection.dart';
+import 'package:mride/shared/navigation/app_shell.dart';
+import 'package:mride/shared/router/app_router.dart';
+import 'package:mride/shared/themes/shad_theme.dart';
+import 'package:mride/shared/widgets/stitch_components.dart';
 
+/// Progressive Stitch Offer Ride sheet mounted inside Home's Offer mode.
+///
+/// Steps: Route -> Details (date/time, Repeat days, seats, ₹ price/seat,
+/// vehicle make/model & plate) -> Review -> Success.
 class RideOfferForm extends StatefulWidget {
-  final bool shouldClose;
+  const RideOfferForm({
+    super.key,
+    this.shouldClose = false,
+    this.cubit,
+    this.onPickRoute,
+    this.onRoutePreviewChanged,
+    this.onRidePublished,
+  });
 
-  const RideOfferForm({super.key, this.shouldClose = false});
+  final bool shouldClose;
+  final CreateRideCubit? cubit;
+  final Future<LocationSearchResult?> Function(
+    BuildContext context,
+    LocationField initialField,
+    CreateRideState state,
+  )?
+  onPickRoute;
+  final void Function(List<LatLng> points, bool isFallback)?
+  onRoutePreviewChanged;
+  final VoidCallback? onRidePublished;
 
   @override
   State<RideOfferForm> createState() => _RideOfferFormState();
 }
 
-class _RideOfferFormState extends State<RideOfferForm>
-    with SingleTickerProviderStateMixin {
-  late AnimationController _animationController;
-  late Animation<Offset> _slideAnimation;
-  late Animation<double> _fadeAnimation;
+class _RideOfferFormState extends State<RideOfferForm> {
+  late final CreateRideCubit _cubit;
+  late final bool _ownsCubit;
 
-  final _formKey = GlobalKey<FormState>();
-  final _departureController = TextEditingController();
-  final _destinationController = TextEditingController();
-  final _seatsController = TextEditingController();
   final _priceController = TextEditingController();
-  final _carNameController = TextEditingController();
+  final _carModelController = TextEditingController();
   final _carNumberController = TextEditingController();
-
-  final GoogleMapsLocationService _locationService =
-      GoogleMapsLocationService();
-  final RideService _rideService = RideService();
-
-  DateTime? _selectedDateTime;
-  final bool _isExpanded = true;
-  bool _isCreatingRide = false;
-
-  List<LocationSuggestion> _departureSuggestions = [];
-  List<LocationSuggestion> _destinationSuggestions = [];
-  LocationSuggestion? _selectedDeparture;
-  LocationSuggestion? _selectedDestination;
-
-  DistanceInfo? _distanceInfo;
-  bool _isCalculatingDistance = false;
-
-  final FocusNode _departureFocus = FocusNode();
-  final FocusNode _destinationFocus = FocusNode();
-
-  BitmapDescriptor? _departureMarkerIcon;
-  BitmapDescriptor? _destinationMarkerIcon;
 
   @override
   void initState() {
     super.initState();
-    _animationController = AnimationController(
-      vsync: this,
-      duration: const Duration(milliseconds: 300),
-    );
-    _slideAnimation = Tween<Offset>(begin: const Offset(0, 1), end: Offset.zero)
-        .animate(
-          CurvedAnimation(parent: _animationController, curve: Curves.easeOut),
-        );
-    _fadeAnimation = Tween<double>(begin: 0.0, end: 1.0).animate(
-      CurvedAnimation(parent: _animationController, curve: Curves.easeOut),
-    );
-
-    _animationController.forward();
-    _initializeMarkerIcons();
-  }
-
-  Future<void> _initializeMarkerIcons() async {
-    _departureMarkerIcon = await _createCustomMarker(
-      color: Colors.green,
-      text: 'A',
-    );
-    _destinationMarkerIcon = await _createCustomMarker(
-      color: Colors.red,
-      text: 'B',
-    );
-  }
-
-  Future<BitmapDescriptor> _createCustomMarker({
-    required Color color,
-    required String text,
-  }) async {
-    if (color == Colors.green) {
-      return BitmapDescriptor.defaultMarkerWithHue(BitmapDescriptor.hueGreen);
+    if (widget.cubit != null) {
+      _cubit = widget.cubit!;
+      _ownsCubit = false;
     } else {
-      return BitmapDescriptor.defaultMarkerWithHue(BitmapDescriptor.hueRed);
+      final locationService = getIt<GoogleMapsLocationService>();
+      _cubit = CreateRideCubit(
+        rideService: getIt<RideService>(),
+        subscriptionService: getIt<SubscriptionService>(),
+        routeCache: getIt<RoutePolylineCache>(),
+        distanceFetcher: locationService.getDistanceMatrix,
+      );
+      _ownsCubit = true;
     }
+    _syncControllers(_cubit.state);
   }
 
-  @override
-  void didUpdateWidget(RideOfferForm oldWidget) {
-    super.didUpdateWidget(oldWidget);
-    if (!oldWidget.shouldClose && widget.shouldClose) {
-      _animationController.reverse();
-    } else if (oldWidget.shouldClose && !widget.shouldClose) {
-      _animationController.forward();
+  void _syncControllers(CreateRideState state) {
+    if (_priceController.text != state.priceText) {
+      _priceController.text = state.priceText;
+    }
+    if (_carModelController.text != state.carModel) {
+      _carModelController.text = state.carModel;
+    }
+    if (_carNumberController.text != state.carNumber) {
+      _carNumberController.text = state.carNumber;
     }
   }
 
   @override
   void dispose() {
-    _animationController.dispose();
-    _departureController.dispose();
-    _destinationController.dispose();
-    _seatsController.dispose();
     _priceController.dispose();
-    _carNameController.dispose();
+    _carModelController.dispose();
     _carNumberController.dispose();
-    _departureFocus.dispose();
-    _destinationFocus.dispose();
-    _locationService.dispose();
+    if (_ownsCubit) {
+      _cubit.close();
+    }
     super.dispose();
   }
 
-  void _onDepartureChanged(String value) {
-    if (value.trim().isEmpty) {
-      setState(() {
-        _departureSuggestions = [];
-        _selectedDeparture = null;
-        _distanceInfo = null;
-      });
-      _clearRoute();
-      return;
-    }
+  Future<void> _openRoutePicker(
+    BuildContext context,
+    LocationField initialField,
+    CreateRideState state,
+  ) async {
+    LocationSearchResult? result;
+    if (widget.onPickRoute != null) {
+      result = await widget.onPickRoute!(context, initialField, state);
+    } else {
+      LatLng? biasCenter;
+      try {
+        final homeState = context.read<HomeCubit>().state;
+        if (homeState is HomeLoaded) {
+          biasCenter = homeState.userLocation;
+        }
+      } catch (_) {}
 
-    _locationService.getCachedLocationSuggestions(value).then((
-      cachedSuggestions,
-    ) {
-      if (cachedSuggestions != null && cachedSuggestions.isNotEmpty) {
-        setState(() {
-          _departureSuggestions = cachedSuggestions;
-        });
-      }
-    });
-
-    _locationService.searchLocationsWithDebounce(value, (suggestions) {
-      setState(() {
-        _departureSuggestions = suggestions;
-      });
-    });
-  }
-
-  void _onDestinationChanged(String value) {
-    if (value.trim().isEmpty) {
-      setState(() {
-        _destinationSuggestions = [];
-        _selectedDestination = null;
-        _distanceInfo = null;
-      });
-      _clearRoute();
-      return;
-    }
-
-    _locationService.getCachedLocationSuggestions(value).then((
-      cachedSuggestions,
-    ) {
-      if (cachedSuggestions != null && cachedSuggestions.isNotEmpty) {
-        setState(() {
-          _destinationSuggestions = cachedSuggestions;
-        });
-      }
-    });
-
-    _locationService.searchLocationsWithDebounce(value, (suggestions) {
-      setState(() {
-        _destinationSuggestions = suggestions;
-      });
-    });
-  }
-
-  void _selectDeparture(LocationSuggestion suggestion) {
-    String cleanDescription = _getCleanLocationDescription(suggestion);
-
-    setState(() {
-      _departureController.text = suggestion.description;
-      _selectedDeparture = LocationSuggestion(
-        placeId: suggestion.placeId,
-        description: cleanDescription,
-        mainText: suggestion.mainText,
-        secondaryText: suggestion.secondaryText,
-        latitude: suggestion.latitude,
-        longitude: suggestion.longitude,
-      );
-      _departureSuggestions = [];
-    });
-    _departureFocus.unfocus();
-
-    if (suggestion.latitude != null && suggestion.longitude != null) {
-      _addDepartureMarker(suggestion);
-      _zoomToLocation(suggestion.latitude!, suggestion.longitude!);
-    }
-
-    _calculateDistance();
-  }
-
-  void _selectDestination(LocationSuggestion suggestion) {
-    String cleanDescription = _getCleanLocationDescription(suggestion);
-
-    setState(() {
-      _destinationController.text = suggestion.description;
-      _selectedDestination = LocationSuggestion(
-        placeId: suggestion.placeId,
-        description: cleanDescription,
-        mainText: suggestion.mainText,
-        secondaryText: suggestion.secondaryText,
-        latitude: suggestion.latitude,
-        longitude: suggestion.longitude,
-      );
-      _destinationSuggestions = [];
-    });
-    _destinationFocus.unfocus();
-
-    if (suggestion.latitude != null && suggestion.longitude != null) {
-      _addDestinationMarker(suggestion);
-      _zoomToLocation(suggestion.latitude!, suggestion.longitude!);
-    }
-
-    _calculateDistance();
-  }
-
-  Future<void> _zoomToLocation(double latitude, double longitude) async {
-    final homeCubit = BlocProvider.of<HomeCubit>(context);
-    final mapController = homeCubit.mapController;
-
-    if (mapController != null) {
-      final cameraPosition = CameraPosition(
-        target: LatLng(latitude, longitude),
-        zoom: 16.0,
-      );
-
-      await mapController.animateCamera(
-        CameraUpdate.newCameraPosition(cameraPosition),
+      result = await context.push<LocationSearchResult>(
+        AppRouter.locationSearch,
+        extra: LocationSearchArgs(
+          initialField: initialField,
+          initialPickup: state.pickup,
+          initialDestination: state.destination,
+          biasCenter: biasCenter,
+        ),
       );
     }
-  }
-
-  String _getCleanLocationDescription(LocationSuggestion suggestion) {
-    String original = suggestion.description;
-    String description = original;
-
-    description = description
-        .replaceAll(RegExp(r'Plot\s+[^,]+,?\s*', caseSensitive: false), '')
-        .replaceAll(RegExp(r'Building\s+[^,]+,?\s*', caseSensitive: false), '')
-        .replaceAll(RegExp(r'Block\s+[^,]+,?\s*', caseSensitive: false), '')
-        .replaceAll(RegExp(r'Site\s+\d+,?\s*', caseSensitive: false), '')
-        .replaceAll(
-          RegExp(r'Industrial\s+Area[^,]*,?\s*', caseSensitive: false),
-          '',
-        )
-        .replaceAll(RegExp(r'\d{6}'), '')
-        .replaceAll(RegExp(r',\s*,'), ',')
-        .replaceAll(RegExp(r'^,\s*|,\s*$'), '')
-        .trim();
-
-    List<String> parts = description.split(',').map((e) => e.trim()).toList();
-    if (parts.length > 3) {
-      parts = parts.take(3).toList();
-    }
-
-    String cleaned = parts.join(', ');
-
-    debugPrint('🔍 Original: $original');
-    debugPrint('🔍 Cleaned: $cleaned');
-
-    return cleaned;
-  }
-
-  void _addDepartureMarker(LocationSuggestion suggestion) {
-    final homeCubit = BlocProvider.of<HomeCubit>(context);
-    final marker = Marker(
-      markerId: const MarkerId('departure_location'),
-      position: LatLng(suggestion.latitude!, suggestion.longitude!),
-      infoWindow: InfoWindow(
-        title: 'Starting Point',
-        snippet: suggestion.mainText,
-      ),
-      icon:
-          _departureMarkerIcon ??
-          BitmapDescriptor.defaultMarkerWithHue(BitmapDescriptor.hueGreen),
+    if (!mounted || result == null) return;
+    await _cubit.setRoute(
+      pickup: result.pickup,
+      destination: result.destination,
+      advanceToDetails: true,
     );
-    homeCubit.addMarker(marker);
   }
 
-  void _addDestinationMarker(LocationSuggestion suggestion) {
-    final homeCubit = BlocProvider.of<HomeCubit>(context);
-    final marker = Marker(
-      markerId: const MarkerId('destination_location'),
-      position: LatLng(suggestion.latitude!, suggestion.longitude!),
-      infoWindow: InfoWindow(
-        title: 'Destination',
-        snippet: suggestion.mainText,
-      ),
-      icon:
-          _destinationMarkerIcon ??
-          BitmapDescriptor.defaultMarkerWithHue(BitmapDescriptor.hueRed),
-    );
-    homeCubit.addMarker(marker);
-  }
-
-  Future<void> _calculateDistance() async {
-    if (_selectedDeparture == null || _selectedDestination == null) return;
-
-    setState(() {
-      _isCalculatingDistance = true;
-    });
-
-    try {
-      final distanceInfo = await _locationService.getDistanceMatrix(
-        _selectedDeparture!.description,
-        _selectedDestination!.description,
-      );
-
-      setState(() {
-        _distanceInfo = distanceInfo;
-        _isCalculatingDistance = false;
-      });
-
-      if (_selectedDeparture!.latitude != null &&
-          _selectedDeparture!.longitude != null &&
-          _selectedDestination!.latitude != null &&
-          _selectedDestination!.longitude != null) {
-        await _drawRoute();
-
-        final homeCubit = BlocProvider.of<HomeCubit>(context);
-        await homeCubit.fitMarkersInView({
-          'departure_location',
-          'destination_location',
-        });
-      }
-    } catch (e) {
-      setState(() {
-        _isCalculatingDistance = false;
-      });
-      debugPrint('Distance calculation error: $e');
-    }
-  }
-
-  Future<void> _drawRoute() async {
-    if (_selectedDeparture == null || _selectedDestination == null) return;
-
-    try {
-      final route = await _locationService.getDirectionsRoute(
-        _selectedDeparture!,
-        _selectedDestination!,
-      );
-
-      if (route != null) {
-        final homeCubit = BlocProvider.of<HomeCubit>(context);
-        await homeCubit.addPolyline(route);
-      }
-    } catch (e) {
-      debugPrint('Route drawing error: $e');
-    }
-  }
-
-  void _clearRoute() {
-    final homeCubit = BlocProvider.of<HomeCubit>(context);
-    homeCubit.clearRouteMarkers();
-    homeCubit.clearPolylines();
-  }
-
-  Future<void> _selectDateTime() async {
+  Future<void> _pickDepartureDateTime(
+    BuildContext context,
+    DateTime current,
+  ) async {
     final now = DateTime.now();
     final date = await showDatePicker(
       context: context,
-      initialDate: now.add(const Duration(hours: 1)),
+      initialDate: current.isBefore(now) ? now : current,
       firstDate: now,
-      lastDate: now.add(const Duration(days: 30)),
+      lastDate: now.add(const Duration(days: 90)),
     );
+    if (!context.mounted || date == null) return;
 
-    if (date != null) {
-      final time = await showTimePicker(
-        context: context,
-        initialTime: TimeOfDay(
-          hour: now.hour + 1 > 23 ? 0 : now.hour + 1,
-          minute: now.minute,
-        ),
-      );
+    final time = await showTimePicker(
+      context: context,
+      initialTime: TimeOfDay.fromDateTime(current),
+    );
+    if (!mounted || time == null) return;
 
-      if (time != null) {
-        setState(() {
-          _selectedDateTime = DateTime(
-            date.year,
-            date.month,
-            date.day,
-            time.hour,
-            time.minute,
-          );
-        });
-      }
-    }
+    _cubit.setDepartureTime(
+      DateTime(date.year, date.month, date.day, time.hour, time.minute),
+    );
   }
 
-  void _showAwesomeSnackbar({
-    required String title,
-    required String message,
-    required ContentType contentType,
-  }) {
-    final snackBar = SnackBar(
-      elevation: 0,
-      behavior: SnackBarBehavior.floating,
-      backgroundColor: Colors.transparent,
-      content: AwesomeSnackbarContent(
-        title: title,
-        message: message,
-        contentType: contentType,
-      ),
-    );
-
-    ScaffoldMessenger.of(context)
-      ..hideCurrentSnackBar()
-      ..showSnackBar(snackBar);
-  }
-
-  Future<void> _submitForm() async {
-    if (!_formKey.currentState!.validate()) return;
-    if (_selectedDateTime == null) {
-      _showAwesomeSnackbar(
-        title: 'Missing Information',
-        message: 'Please select departure date and time',
-        contentType: ContentType.warning,
-      );
-      return;
-    }
-    if (_selectedDeparture == null || _selectedDestination == null) {
-      _showAwesomeSnackbar(
-        title: 'Invalid Locations',
-        message: 'Please select valid departure and destination locations',
-        contentType: ContentType.warning,
-      );
-      return;
-    }
-
-    String cleanFromLocation = _getCleanLocationDescription(
-      _selectedDeparture!,
-    );
-    String cleanToLocation = _getCleanLocationDescription(
-      _selectedDestination!,
-    );
-
-    setState(() {
-      _isCreatingRide = true;
-    });
-
+  Future<void> _publish(BuildContext context) async {
+    final ok = await _cubit.publish();
+    if (!context.mounted || !ok) return;
+    widget.onRidePublished?.call();
     try {
-      final success = await _rideService.createRide(
-        carNumber: _carNumberController.text.trim(),
-        carModel: _carNameController.text.trim(),
-        passengerCount: int.parse(_seatsController.text.trim()),
-        price: double.parse(_priceController.text.trim()),
-        fromLocation: cleanFromLocation,
-        toLocation: cleanToLocation,
-        departureTime: _selectedDateTime!,
-      );
-
-      if (success) {
-        _showAwesomeSnackbar(
-          title: 'Success!',
-          message: 'Your ride offer has been created successfully',
-          contentType: ContentType.success,
-        );
-        _clearForm();
-      } else {
-        throw Exception('Failed to create ride offer');
-      }
-    } catch (e) {
-      _showAwesomeSnackbar(
-        title: 'Error',
-        message: 'Failed to create ride: ${e.toString()}',
-        contentType: ContentType.failure,
-      );
-    } finally {
-      setState(() {
-        _isCreatingRide = false;
-      });
-    }
-  }
-
-  void _clearForm() {
-    _departureController.clear();
-    _destinationController.clear();
-    _seatsController.clear();
-    _priceController.clear();
-    _carNameController.clear();
-    _carNumberController.clear();
-    setState(() {
-      _selectedDateTime = null;
-      _selectedDeparture = null;
-      _selectedDestination = null;
-      _distanceInfo = null;
-      _departureSuggestions = [];
-      _destinationSuggestions = [];
-    });
-    _clearRoute();
-  }
-
-  Widget _buildLocationField({
-    required TextEditingController controller,
-    required FocusNode focusNode,
-    required String label,
-    required IconData icon,
-    required Function(String) onChanged,
-    required List<LocationSuggestion> suggestions,
-    required Function(LocationSuggestion) onSuggestionTap,
-    String? Function(String?)? validator,
-  }) {
-    final shad = ShadTheme.of(context);
-
-    return Column(
-      crossAxisAlignment: CrossAxisAlignment.start,
-      children: [
-        TextFormField(
-          controller: controller,
-          focusNode: focusNode,
-          onChanged: onChanged,
-          decoration: InputDecoration(
-            labelText: label,
-            labelStyle: shad.textTheme.muted,
-            prefixIcon: Icon(icon, color: const Color(0xFF2A2A4E)),
-            border: OutlineInputBorder(borderRadius: BorderRadius.circular(10)),
-            focusedBorder: OutlineInputBorder(
-              borderRadius: BorderRadius.circular(10),
-              borderSide: const BorderSide(color: Color(0xFF2A2A4E)),
-            ),
-          ),
-          validator: validator,
-        ),
-        if (suggestions.isNotEmpty && focusNode.hasFocus)
-          Container(
-            margin: const EdgeInsets.only(top: 4),
-            decoration: BoxDecoration(
-              color: Colors.white,
-              borderRadius: BorderRadius.circular(8),
-              boxShadow: [
-                BoxShadow(
-                  color: Colors.black.withOpacity(0.1),
-                  blurRadius: 8,
-                  offset: const Offset(0, 2),
-                ),
-              ],
-            ),
-            constraints: const BoxConstraints(maxHeight: 200),
-            child: ListView.builder(
-              shrinkWrap: true,
-              itemCount: suggestions.length,
-              itemBuilder: (context, index) {
-                final suggestion = suggestions[index];
-                return ListTile(
-                  dense: true,
-                  leading: const Icon(Icons.location_on, size: 16),
-                  title: Text(suggestion.mainText),
-                  subtitle: Text(
-                    suggestion.secondaryText,
-                    style: shad.textTheme.small,
-                  ),
-                  onTap: () => onSuggestionTap(suggestion),
-                );
-              },
-            ),
-          ),
-      ],
-    );
+      context.read<HomeCubit>().refreshRides();
+    } catch (_) {}
   }
 
   @override
   Widget build(BuildContext context) {
-    final shad = ShadTheme.of(context);
+    final palette = StitchPalette.of(context);
 
-    return Positioned(
-      bottom: 0,
-      left: 0,
-      right: 0,
-      child: SlideTransition(
-        position: _slideAnimation,
-        child: FadeTransition(
-          opacity: _fadeAnimation,
-          child: Container(
-            decoration: const BoxDecoration(
-              color: Colors.white,
-              borderRadius: BorderRadius.only(
-                topLeft: Radius.circular(20),
-                topRight: Radius.circular(20),
-              ),
-              boxShadow: [
-                BoxShadow(
-                  color: Colors.black26,
-                  blurRadius: 10,
-                  offset: Offset(0, -2),
-                ),
-              ],
-            ),
-            child: Column(
-              mainAxisSize: MainAxisSize.min,
-              children: [
-                Container(
-                  margin: const EdgeInsets.only(top: 8),
-                  width: 40,
-                  height: 4,
-                  decoration: BoxDecoration(
-                    color: Colors.grey[300],
-                    borderRadius: BorderRadius.circular(2),
-                  ),
-                ),
+    return BlocProvider<CreateRideCubit>.value(
+      value: _cubit,
+      child: BlocConsumer<CreateRideCubit, CreateRideState>(
+        listener: (context, state) {
+          _syncControllers(state);
+          widget.onRoutePreviewChanged?.call(
+            state.routePoints,
+            state.routeIsFallback,
+          );
+        },
+        builder: (context, state) {
+          final metrics = state.routeMetricsSummary;
 
-                Padding(
-                  padding: const EdgeInsets.all(16),
-                  child: Row(
-                    mainAxisAlignment: MainAxisAlignment.spaceBetween,
-                    children: [
-                      Text('CREATE RIDE', style: shad.textTheme.h3),
-                      if (_distanceInfo != null)
-                        Container(
+          return DraggableScrollableSheet(
+            initialChildSize: 0.68,
+            minChildSize: 0.32,
+            maxChildSize: 0.92,
+            snap: true,
+            builder: (context, scrollController) {
+              return Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  if (metrics != null && state.hasRoute)
+                    Padding(
+                      padding: const EdgeInsets.only(
+                        left: StitchSpace.lg,
+                        bottom: StitchSpace.sm,
+                      ),
+                      child: DecoratedBox(
+                        decoration: BoxDecoration(
+                          color: palette.brightness == Brightness.light
+                              ? palette[StitchColor.surfaceContainerLowest]
+                              : palette[StitchColor.surfaceContainer],
+                          borderRadius: StitchRadius.full,
+                          border: Border.all(
+                            color: palette[StitchColor.outlineVariant]
+                                .withValues(alpha: 0.6),
+                          ),
+                        ),
+                        child: Padding(
                           padding: const EdgeInsets.symmetric(
-                            horizontal: 8,
-                            vertical: 4,
+                            horizontal: StitchSpace.md,
+                            vertical: StitchSpace.xs,
                           ),
-                          decoration: BoxDecoration(
-                            color: AppColors.blue600.withOpacity(0.1),
-                            borderRadius: BorderRadius.circular(12),
-                          ),
-                          child: Text(
-                            '${_distanceInfo!.distance} • ${_distanceInfo!.duration}',
-                            style: shad.textTheme.small.copyWith(
-                              color: AppColors.blue600,
-                              fontWeight: FontWeight.w500,
-                            ),
-                          ),
-                        ),
-                      if (_isCalculatingDistance)
-                        const SizedBox(
-                          width: 16,
-                          height: 16,
-                          child: CircularProgressIndicator(strokeWidth: 2),
-                        ),
-                    ],
-                  ),
-                ),
-
-                if (_isExpanded)
-                  Container(
-                    constraints: BoxConstraints(
-                      maxHeight: MediaQuery.of(context).size.height * 0.6,
-                    ),
-                    child: SingleChildScrollView(
-                      padding: const EdgeInsets.symmetric(horizontal: 16),
-                      child: Form(
-                        key: _formKey,
-                        child: Column(
-                          children: [
-                            Row(
-                              children: [
-                                Expanded(
-                                  child: TextFormField(
-                                    controller: _carNameController,
-                                    decoration: InputDecoration(
-                                      labelText: 'Car Name',
-                                      labelStyle: shad.textTheme.muted,
-                                      prefixIcon: const Icon(
-                                        Icons.directions_car_outlined,
-                                        color: Color(0xFF2A2A4E),
-                                      ),
-                                      border: OutlineInputBorder(
-                                        borderRadius: BorderRadius.circular(10),
-                                      ),
-                                      focusedBorder: OutlineInputBorder(
-                                        borderRadius: BorderRadius.circular(10),
-                                        borderSide: const BorderSide(
-                                          color: Color(0xFF2A2A4E),
-                                        ),
-                                      ),
-                                    ),
-                                    validator: (value) {
-                                      if (value == null || value.isEmpty) {
-                                        return 'Please enter Car Name';
-                                      }
-                                      return null;
-                                    },
-                                  ),
-                                ),
-
-                                const SizedBox(width: 16),
-
-                                Expanded(
-                                  child: TextFormField(
-                                    controller: _carNumberController,
-                                    decoration: InputDecoration(
-                                      labelText: 'Car Number',
-                                      labelStyle: shad.textTheme.muted,
-                                      prefixIcon: const Icon(
-                                        Icons.confirmation_number_outlined,
-                                        color: Color(0xFF2A2A4E),
-                                      ),
-                                      border: OutlineInputBorder(
-                                        borderRadius: BorderRadius.circular(10),
-                                      ),
-                                      focusedBorder: OutlineInputBorder(
-                                        borderRadius: BorderRadius.circular(10),
-                                        borderSide: const BorderSide(
-                                          color: Color(0xFF2A2A4E),
-                                        ),
-                                      ),
-                                    ),
-                                    validator: (value) {
-                                      if (value == null || value.isEmpty) {
-                                        return 'Please enter Car Number';
-                                      }
-                                      return null;
-                                    },
-                                  ),
-                                ),
-                              ],
-                            ),
-
-                            const SizedBox(height: 16),
-
-                            _buildLocationField(
-                              controller: _departureController,
-                              focusNode: _departureFocus,
-                              label: 'Starting Point',
-                              icon: Icons.my_location,
-                              onChanged: _onDepartureChanged,
-                              suggestions: _departureSuggestions,
-                              onSuggestionTap: _selectDeparture,
-                              validator: (value) {
-                                if (value == null || value.isEmpty) {
-                                  return 'Please enter departure location';
-                                }
-                                if (_selectedDeparture == null) {
-                                  return 'Please select a location from suggestions';
-                                }
-                                return null;
-                              },
-                            ),
-
-                            const SizedBox(height: 16),
-
-                            _buildLocationField(
-                              controller: _destinationController,
-                              focusNode: _destinationFocus,
-                              label: 'Destination',
-                              icon: Icons.location_on,
-                              onChanged: _onDestinationChanged,
-                              suggestions: _destinationSuggestions,
-                              onSuggestionTap: _selectDestination,
-                              validator: (value) {
-                                if (value == null || value.isEmpty) {
-                                  return 'Please enter destination';
-                                }
-                                if (_selectedDestination == null) {
-                                  return 'Please select a location from suggestions';
-                                }
-                                return null;
-                              },
-                            ),
-
-                            const SizedBox(height: 16),
-
-                            GestureDetector(
-                              onTap: _selectDateTime,
-                              child: Container(
-                                padding: const EdgeInsets.all(16),
-                                decoration: BoxDecoration(
-                                  border: Border.all(color: Colors.black),
-                                  borderRadius: BorderRadius.circular(10),
-                                ),
-                                child: Row(
-                                  children: [
-                                    const Icon(
-                                      Icons.schedule,
-                                      color: Colors.black,
-                                      weight: 5,
-                                      size: 20,
-                                    ),
-                                    const SizedBox(width: 12),
-                                    Text(
-                                      _selectedDateTime != null
-                                          ? '${_selectedDateTime!.day}/${_selectedDateTime!.month}/${_selectedDateTime!.year} at ${_selectedDateTime!.hour.toString().padLeft(2, '0')}:${_selectedDateTime!.minute.toString().padLeft(2, '0')}'
-                                          : 'Select Date & Time',
-                                      style: _selectedDateTime != null
-                                          ? shad.textTheme.small
-                                          : shad.textTheme.muted,
-                                    ),
-                                  ],
+                          child: Row(
+                            mainAxisSize: MainAxisSize.min,
+                            children: [
+                              Icon(
+                                Icons.route_rounded,
+                                size: StitchSpace.lg,
+                                color: palette[StitchColor.primary],
+                              ),
+                              const SizedBox(width: StitchSpace.xs),
+                              Text(
+                                metrics,
+                                style: StitchText.labelMd.copyWith(
+                                  color: palette[StitchColor.onSurface],
                                 ),
                               ),
-                            ),
-
-                            const SizedBox(height: 16),
-
-                            Row(
-                              children: [
-                                Expanded(
-                                  child: TextFormField(
-                                    controller: _seatsController,
-                                    keyboardType: TextInputType.number,
-                                    decoration: InputDecoration(
-                                      labelText: 'Seats',
-                                      labelStyle: shad.textTheme.muted,
-                                      prefixIcon: const Icon(
-                                        Icons
-                                            .airline_seat_recline_extra_outlined,
-                                        color: Color(0xFF2A2A4E),
-                                      ),
-                                      border: OutlineInputBorder(
-                                        borderRadius: BorderRadius.circular(10),
-                                      ),
-                                      focusedBorder: OutlineInputBorder(
-                                        borderRadius: BorderRadius.circular(10),
-                                        borderSide: const BorderSide(
-                                          color: Color(0xFF2A2A4E),
-                                        ),
-                                      ),
-                                    ),
-                                    validator: (value) {
-                                      if (value == null || value.isEmpty) {
-                                        return 'Required';
-                                      }
-                                      final seats = int.tryParse(value);
-                                      if (seats == null ||
-                                          seats < 1 ||
-                                          seats > 8) {
-                                        return 'Enter 1-8 seats';
-                                      }
-                                      return null;
-                                    },
-                                  ),
-                                ),
-
-                                const SizedBox(width: 16),
-
-                                Expanded(
-                                  child: TextFormField(
-                                    controller: _priceController,
-                                    keyboardType: TextInputType.number,
-                                    decoration: InputDecoration(
-                                      labelText: 'Price',
-                                      labelStyle: shad.textTheme.muted,
-                                      prefixIcon: const Icon(
-                                        Icons.currency_rupee,
-                                        color: Color(0xFF2A2A4E),
-                                      ),
-                                      border: OutlineInputBorder(
-                                        borderRadius: BorderRadius.circular(10),
-                                      ),
-                                      focusedBorder: OutlineInputBorder(
-                                        borderRadius: BorderRadius.circular(10),
-                                        borderSide: const BorderSide(
-                                          color: Color(0xFF2A2A4E),
-                                        ),
-                                      ),
-                                    ),
-                                    validator: (value) {
-                                      if (value == null || value.isEmpty) {
-                                        return 'Required';
-                                      }
-                                      final price = double.tryParse(value);
-                                      if (price == null || price <= 0) {
-                                        return 'Enter valid price';
-                                      }
-                                      return null;
-                                    },
-                                  ),
-                                ),
-                              ],
-                            ),
-
-                            const SizedBox(height: 20),
-
-                            SizedBox(
-                              width: double.infinity,
-                              child: ElevatedButton(
-                                onPressed: _isCreatingRide ? null : _submitForm,
-                                style: ElevatedButton.styleFrom(
-                                  backgroundColor: AppColors.blue600,
-                                  foregroundColor: Colors.white,
-                                  padding: const EdgeInsets.symmetric(
-                                    vertical: 16,
-                                  ),
-                                  shape: RoundedRectangleBorder(
-                                    borderRadius: BorderRadius.circular(10),
-                                  ),
-                                  disabledBackgroundColor: Colors.grey[300],
-                                ),
-                                child: _isCreatingRide
-                                    ? const SizedBox(
-                                        height: 20,
-                                        width: 20,
-                                        child: CircularProgressIndicator(
-                                          strokeWidth: 2,
-                                          valueColor:
-                                              AlwaysStoppedAnimation<Color>(
-                                                Colors.white,
-                                              ),
-                                        ),
-                                      )
-                                    : Text(
-                                        'CREATE',
-                                        style: shad.textTheme.h4.copyWith(
-                                          color: Colors.white,
-                                        ),
-                                      ),
-                              ),
-                            ),
-                            const SizedBox(height: 45),
-                          ],
+                            ],
+                          ),
                         ),
                       ),
                     ),
+                  Expanded(
+                    child: DecoratedBox(
+                      decoration: BoxDecoration(
+                        color: palette.brightness == Brightness.light
+                            ? palette[StitchColor.surfaceContainerLowest]
+                            : palette[StitchColor.surfaceContainerLow],
+                        borderRadius: const BorderRadius.vertical(
+                          top: Radius.circular(24),
+                        ),
+                        border: Border(
+                          top: BorderSide(
+                            color: palette[StitchColor.outlineVariant]
+                                .withValues(alpha: 0.6),
+                          ),
+                        ),
+                      ),
+                      child: ListView(
+                        controller: scrollController,
+                        padding: const EdgeInsets.fromLTRB(
+                          StitchSpace.lg,
+                          StitchSpace.md,
+                          StitchSpace.lg,
+                          StitchSpace.xl,
+                        ),
+                        children: [
+                          Center(
+                            child: Container(
+                              width: StitchSpace.xxl,
+                              height: StitchSpace.xs,
+                              decoration: BoxDecoration(
+                                color: palette[StitchColor.outlineVariant],
+                                borderRadius: StitchRadius.full,
+                              ),
+                            ),
+                          ),
+                          const SizedBox(height: StitchSpace.md),
+                          _HeaderRow(state: state),
+                          const SizedBox(height: StitchSpace.md),
+                          if (state.validationError != null) ...[
+                            _InlineAlert(
+                              message: state.validationError!,
+                              tone: StatusTone.error,
+                            ),
+                            const SizedBox(height: StitchSpace.md),
+                          ],
+                          if (state.failure != null) ...[
+                            _FailureCard(
+                              failure: state.failure!,
+                              onRetry: () => _publish(context),
+                            ),
+                            const SizedBox(height: StitchSpace.md),
+                          ],
+                          switch (state.step) {
+                            CreateRideStep.route => _RouteStep(
+                              state: state,
+                              onTapPickup: () => _openRoutePicker(
+                                context,
+                                LocationField.pickup,
+                                state,
+                              ),
+                              onTapDestination: () => _openRoutePicker(
+                                context,
+                                LocationField.destination,
+                                state,
+                              ),
+                              onContinue: () =>
+                                  _cubit.goToStep(CreateRideStep.details),
+                            ),
+                            CreateRideStep.details => _DetailsStep(
+                              state: state,
+                              priceController: _priceController,
+                              carModelController: _carModelController,
+                              carNumberController: _carNumberController,
+                              onEditRoute: () => _openRoutePicker(
+                                context,
+                                LocationField.pickup,
+                                state,
+                              ),
+                              onPickDateTime: () => _pickDepartureDateTime(
+                                context,
+                                state.departureTime,
+                              ),
+                              onReview: _cubit.proceedToReview,
+                            ),
+                            CreateRideStep.review => _ReviewStep(
+                              state: state,
+                              onBack: () =>
+                                  _cubit.goToStep(CreateRideStep.details),
+                              onPublish: () => _publish(context),
+                            ),
+                            CreateRideStep.success => _SuccessStep(
+                              state: state,
+                              onOfferAnother: _cubit.reset,
+                            ),
+                          },
+                        ],
+                      ),
+                    ),
                   ),
+                ],
+              );
+            },
+          );
+        },
+      ),
+    );
+  }
+}
+
+class _HeaderRow extends StatelessWidget {
+  const _HeaderRow({required this.state});
+
+  final CreateRideState state;
+
+  @override
+  Widget build(BuildContext context) {
+    final palette = StitchPalette.of(context);
+    final stepLabel = switch (state.step) {
+      CreateRideStep.route => 'Step 1 of 2',
+      CreateRideStep.details => 'Step 2 of 2',
+      CreateRideStep.review => 'Review',
+      CreateRideStep.success => 'Done',
+    };
+    final heading = switch (state.step) {
+      CreateRideStep.review => 'Review your ride',
+      CreateRideStep.success =>
+        state.createdRecurring ? 'Recurring ride created' : 'Ride published',
+      _ => 'Offer a ride',
+    };
+
+    return Row(
+      children: [
+        Expanded(
+          child: Text(
+            heading,
+            style: StitchText.headlineMd.copyWith(
+              color: palette[StitchColor.onSurface],
+            ),
+          ),
+        ),
+        Text(
+          stepLabel,
+          style: StitchText.labelMd.copyWith(
+            color: palette[StitchColor.primary],
+          ),
+        ),
+      ],
+    );
+  }
+}
+
+class _RouteStep extends StatelessWidget {
+  const _RouteStep({
+    required this.state,
+    required this.onTapPickup,
+    required this.onTapDestination,
+    required this.onContinue,
+  });
+
+  final CreateRideState state;
+  final VoidCallback onTapPickup;
+  final VoidCallback onTapDestination;
+  final VoidCallback onContinue;
+
+  @override
+  Widget build(BuildContext context) {
+    final palette = StitchPalette.of(context);
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        _RoutePickerTile(
+          icon: Icons.radio_button_checked_rounded,
+          iconColor: palette[StitchColor.primary],
+          label: 'Pickup',
+          value: state.pickup?.displayTitle,
+          placeholder: 'Choose pickup location',
+          onTap: onTapPickup,
+        ),
+        const SizedBox(height: StitchSpace.sm),
+        _RoutePickerTile(
+          icon: Icons.location_on_rounded,
+          iconColor: palette[StitchColor.success],
+          label: 'Destination',
+          value: state.destination?.displayTitle,
+          placeholder: 'Choose destination',
+          onTap: onTapDestination,
+        ),
+        if (state.isLoadingPreview) ...[
+          const SizedBox(height: StitchSpace.md),
+          const SkeletonBox(height: 36, semanticLabel: 'Loading route preview'),
+        ],
+        const SizedBox(height: StitchSpace.lg),
+        AppButton(
+          label: 'Continue',
+          onPressed: state.hasRoute ? onContinue : null,
+        ),
+      ],
+    );
+  }
+}
+
+class _RoutePickerTile extends StatelessWidget {
+  const _RoutePickerTile({
+    required this.icon,
+    required this.iconColor,
+    required this.label,
+    required this.value,
+    required this.placeholder,
+    required this.onTap,
+  });
+
+  final IconData icon;
+  final Color iconColor;
+  final String label;
+  final String? value;
+  final String placeholder;
+  final VoidCallback onTap;
+
+  @override
+  Widget build(BuildContext context) {
+    final palette = StitchPalette.of(context);
+    final hasValue = value != null && value!.trim().isNotEmpty;
+
+    return Material(
+      color: palette.brightness == Brightness.light
+          ? palette[StitchColor.surfaceContainerLow]
+          : palette[StitchColor.surfaceContainer],
+      borderRadius: StitchRadius.md,
+      child: InkWell(
+        borderRadius: StitchRadius.md,
+        onTap: onTap,
+        child: ConstrainedBox(
+          constraints: const BoxConstraints(minHeight: 56),
+          child: Padding(
+            padding: const EdgeInsets.all(StitchSpace.md),
+            child: Row(
+              children: [
+                Icon(icon, size: StitchSpace.icon, color: iconColor),
+                const SizedBox(width: StitchSpace.md),
+                Expanded(
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Text(
+                        label,
+                        style: StitchText.caption.copyWith(
+                          color: palette[StitchColor.onSurfaceVariant],
+                        ),
+                      ),
+                      Text(
+                        hasValue ? value! : placeholder,
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                        style: StitchText.titleMd.copyWith(
+                          color: hasValue
+                              ? palette[StitchColor.onSurface]
+                              : palette[StitchColor.outline],
+                        ),
+                      ),
+                    ],
+                  ),
+                ),
+                Icon(
+                  Icons.chevron_right_rounded,
+                  size: StitchSpace.icon,
+                  color: palette[StitchColor.outline],
+                ),
               ],
             ),
           ),
         ),
       ),
+    );
+  }
+}
+
+class _DetailsStep extends StatelessWidget {
+  const _DetailsStep({
+    required this.state,
+    required this.priceController,
+    required this.carModelController,
+    required this.carNumberController,
+    required this.onEditRoute,
+    required this.onPickDateTime,
+    required this.onReview,
+  });
+
+  final CreateRideState state;
+  final TextEditingController priceController;
+  final TextEditingController carModelController;
+  final TextEditingController carNumberController;
+  final VoidCallback onEditRoute;
+  final VoidCallback onPickDateTime;
+  final VoidCallback onReview;
+
+  @override
+  Widget build(BuildContext context) {
+    final palette = StitchPalette.of(context);
+    final cubit = context.read<CreateRideCubit>();
+    final surfaceCard = palette.brightness == Brightness.light
+        ? palette[StitchColor.surfaceContainerLow]
+        : palette[StitchColor.surfaceContainer];
+
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        DecoratedBox(
+          decoration: BoxDecoration(
+            color: surfaceCard,
+            borderRadius: StitchRadius.md,
+          ),
+          child: Padding(
+            padding: const EdgeInsets.all(StitchSpace.md),
+            child: Row(
+              children: [
+                Expanded(
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Text(
+                        '${state.pickup?.displayTitle ?? ''} → ${state.destination?.displayTitle ?? ''}',
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                        style: StitchText.titleMd.copyWith(
+                          color: palette[StitchColor.onSurface],
+                        ),
+                      ),
+                      if (state.routeMetricsSummary != null)
+                        Text(
+                          state.routeMetricsSummary!,
+                          style: StitchText.bodyMd.copyWith(
+                            color: palette[StitchColor.onSurfaceVariant],
+                          ),
+                        ),
+                    ],
+                  ),
+                ),
+                TextButton(
+                  style: TextButton.styleFrom(
+                    minimumSize: const Size(
+                      StitchSpace.touchTarget,
+                      StitchSpace.touchTarget,
+                    ),
+                    foregroundColor: palette[StitchColor.primary],
+                  ),
+                  onPressed: onEditRoute,
+                  child: const Text('Edit'),
+                ),
+              ],
+            ),
+          ),
+        ),
+        const SizedBox(height: StitchSpace.md),
+        Row(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Expanded(
+              child: Material(
+                color: surfaceCard,
+                borderRadius: StitchRadius.md,
+                child: InkWell(
+                  borderRadius: StitchRadius.md,
+                  onTap: onPickDateTime,
+                  child: Padding(
+                    padding: const EdgeInsets.all(StitchSpace.md),
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        Text(
+                          'Departure',
+                          style: StitchText.caption.copyWith(
+                            color: palette[StitchColor.onSurfaceVariant],
+                          ),
+                        ),
+                        const SizedBox(height: StitchSpace.xs),
+                        Row(
+                          children: [
+                            Icon(
+                              Icons.schedule_rounded,
+                              size: StitchSpace.lg,
+                              color: palette[StitchColor.primary],
+                            ),
+                            const SizedBox(width: StitchSpace.xs),
+                            Expanded(
+                              child: Text(
+                                formatDeparture(state.departureTime),
+                                style: StitchText.titleMd.copyWith(
+                                  color: palette[StitchColor.onSurface],
+                                ),
+                              ),
+                            ),
+                          ],
+                        ),
+                      ],
+                    ),
+                  ),
+                ),
+              ),
+            ),
+            const SizedBox(width: StitchSpace.sm),
+            Expanded(
+              child: DecoratedBox(
+                decoration: BoxDecoration(
+                  color: surfaceCard,
+                  borderRadius: StitchRadius.md,
+                ),
+                child: Padding(
+                  padding: const EdgeInsets.all(StitchSpace.md),
+                  child: Row(
+                    children: [
+                      Expanded(
+                        child: Column(
+                          crossAxisAlignment: CrossAxisAlignment.start,
+                          children: [
+                            Text(
+                              'Repeat',
+                              style: StitchText.caption.copyWith(
+                                color: palette[StitchColor.onSurfaceVariant],
+                              ),
+                            ),
+                            const SizedBox(height: StitchSpace.xs),
+                            Text(
+                              state.repeatSummary,
+                              maxLines: 1,
+                              overflow: TextOverflow.ellipsis,
+                              style: StitchText.titleMd.copyWith(
+                                color: palette[StitchColor.onSurface],
+                              ),
+                            ),
+                          ],
+                        ),
+                      ),
+                      Semantics(
+                        label: 'Repeat ride',
+                        toggled: state.repeatEnabled,
+                        child: Switch.adaptive(
+                          value: state.repeatEnabled,
+                          onChanged: cubit.setRepeatEnabled,
+                        ),
+                      ),
+                    ],
+                  ),
+                ),
+              ),
+            ),
+          ],
+        ),
+        if (state.repeatEnabled) ...[
+          const SizedBox(height: StitchSpace.sm),
+          Wrap(
+            spacing: StitchSpace.xs,
+            runSpacing: StitchSpace.xs,
+            children: [
+              for (final day in kWeekdayOptions)
+                FilterChip(
+                  label: Text(day.shortLabel),
+                  selected: state.recurringDays.contains(day.apiKey),
+                  onSelected: (_) => cubit.toggleRecurringDay(day.apiKey),
+                  selectedColor: palette[StitchColor.secondaryContainer],
+                  labelStyle: StitchText.labelMd.copyWith(
+                    color: state.recurringDays.contains(day.apiKey)
+                        ? palette[StitchColor.onSecondaryContainer]
+                        : palette[StitchColor.onSurfaceVariant],
+                  ),
+                ),
+            ],
+          ),
+        ],
+        const SizedBox(height: StitchSpace.md),
+        Row(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Expanded(
+              child: DecoratedBox(
+                decoration: BoxDecoration(
+                  color: surfaceCard,
+                  borderRadius: StitchRadius.md,
+                ),
+                child: Padding(
+                  padding: const EdgeInsets.all(StitchSpace.md),
+                  child: Row(
+                    children: [
+                      Expanded(
+                        child: Column(
+                          crossAxisAlignment: CrossAxisAlignment.start,
+                          children: [
+                            Text(
+                              'Seats',
+                              style: StitchText.caption.copyWith(
+                                color: palette[StitchColor.onSurfaceVariant],
+                              ),
+                            ),
+                            Text(
+                              '${state.seats}',
+                              style: StitchText.titleLg.copyWith(
+                                color: palette[StitchColor.onSurface],
+                              ),
+                            ),
+                          ],
+                        ),
+                      ),
+                      IconButton(
+                        tooltip: 'Decrease seats',
+                        constraints: const BoxConstraints(
+                          minWidth: StitchSpace.touchTarget,
+                          minHeight: StitchSpace.touchTarget,
+                        ),
+                        onPressed: state.seats > 1
+                            ? () => cubit.setSeats(state.seats - 1)
+                            : null,
+                        icon: const Icon(Icons.remove_circle_outline_rounded),
+                      ),
+                      IconButton(
+                        tooltip: 'Increase seats',
+                        constraints: const BoxConstraints(
+                          minWidth: StitchSpace.touchTarget,
+                          minHeight: StitchSpace.touchTarget,
+                        ),
+                        onPressed: state.seats < 8
+                            ? () => cubit.setSeats(state.seats + 1)
+                            : null,
+                        icon: const Icon(Icons.add_circle_outline_rounded),
+                      ),
+                    ],
+                  ),
+                ),
+              ),
+            ),
+            const SizedBox(width: StitchSpace.sm),
+            Expanded(
+              child: DecoratedBox(
+                decoration: BoxDecoration(
+                  color: surfaceCard,
+                  borderRadius: StitchRadius.md,
+                ),
+                child: Padding(
+                  padding: const EdgeInsets.symmetric(
+                    horizontal: StitchSpace.md,
+                    vertical: StitchSpace.sm,
+                  ),
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Text(
+                        'Price / seat (₹)',
+                        style: StitchText.caption.copyWith(
+                          color: palette[StitchColor.onSurfaceVariant],
+                        ),
+                      ),
+                      Semantics(
+                        label: 'Price per seat in rupees',
+                        textField: true,
+                        child: TextField(
+                          controller: priceController,
+                          keyboardType: const TextInputType.numberWithOptions(
+                            decimal: true,
+                          ),
+                          onChanged: cubit.setPriceText,
+                          style: StitchText.titleLg.copyWith(
+                            color: palette[StitchColor.primary],
+                          ),
+                          decoration: InputDecoration(
+                            prefixText: '₹',
+                            prefixStyle: StitchText.titleLg.copyWith(
+                              color: palette[StitchColor.primary],
+                            ),
+                            hintText: '0',
+                            border: InputBorder.none,
+                            isDense: true,
+                          ),
+                        ),
+                      ),
+                    ],
+                  ),
+                ),
+              ),
+            ),
+          ],
+        ),
+        const SizedBox(height: StitchSpace.md),
+        AppInput(
+          label: 'Vehicle make & model',
+          icon: Icons.directions_car_rounded,
+          controller: carModelController,
+          hint: 'e.g. Honda City',
+          onChanged: cubit.setCarModel,
+        ),
+        const SizedBox(height: StitchSpace.sm),
+        AppInput(
+          label: 'Registration number',
+          icon: Icons.confirmation_number_outlined,
+          controller: carNumberController,
+          hint: 'e.g. HR51BX4821',
+          onChanged: cubit.setCarNumber,
+        ),
+        const SizedBox(height: StitchSpace.lg),
+        AppButton(label: 'Review ride', onPressed: onReview),
+      ],
+    );
+  }
+}
+
+class _ReviewStep extends StatelessWidget {
+  const _ReviewStep({
+    required this.state,
+    required this.onBack,
+    required this.onPublish,
+  });
+
+  final CreateRideState state;
+  final VoidCallback onBack;
+  final VoidCallback onPublish;
+
+  @override
+  Widget build(BuildContext context) {
+    final palette = StitchPalette.of(context);
+    final price = state.parsedPrice ?? 0;
+
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        DecoratedBox(
+          decoration: BoxDecoration(
+            color: palette.brightness == Brightness.light
+                ? palette[StitchColor.surfaceContainerLow]
+                : palette[StitchColor.surfaceContainer],
+            borderRadius: StitchRadius.md,
+          ),
+          child: Padding(
+            padding: const EdgeInsets.all(StitchSpace.lg),
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Text(
+                  '${state.pickup?.displayTitle ?? ''} → ${state.destination?.displayTitle ?? ''}',
+                  style: StitchText.titleLg.copyWith(
+                    color: palette[StitchColor.onSurface],
+                  ),
+                ),
+                const SizedBox(height: StitchSpace.sm),
+                _SummaryRow(
+                  label: 'Departure',
+                  value: formatDeparture(state.departureTime),
+                ),
+                _SummaryRow(label: 'Schedule', value: state.repeatSummary),
+                _SummaryRow(label: 'Seats', value: '${state.seats}'),
+                _SummaryRow(
+                  label: 'Price per seat',
+                  value: price > 0 ? '${formatPriceInr(price)} / seat' : 'Free',
+                ),
+                _SummaryRow(label: 'Vehicle', value: state.carModel.trim()),
+                _SummaryRow(
+                  label: 'Plate',
+                  value: state.carNumber.trim(),
+                  mono: true,
+                ),
+              ],
+            ),
+          ),
+        ),
+        if (state.repeatEnabled) ...[
+          const SizedBox(height: StitchSpace.sm),
+          Text(
+            'This will create a recurring ride with its own dedicated group chat room.',
+            style: StitchText.bodyMd.copyWith(
+              color: palette[StitchColor.onSurfaceVariant],
+            ),
+          ),
+        ],
+        const SizedBox(height: StitchSpace.lg),
+        Row(
+          children: [
+            Expanded(
+              child: AppButton(
+                label: 'Edit',
+                secondary: true,
+                onPressed: state.isSubmitting ? null : onBack,
+              ),
+            ),
+            const SizedBox(width: StitchSpace.sm),
+            Expanded(
+              flex: 2,
+              child: AppButton(
+                label: state.isSubmitting
+                    ? 'Publishing...'
+                    : (state.repeatEnabled
+                          ? 'Publish recurring ride'
+                          : 'Publish ride'),
+                onPressed: state.isSubmitting ? null : onPublish,
+              ),
+            ),
+          ],
+        ),
+      ],
+    );
+  }
+}
+
+class _SummaryRow extends StatelessWidget {
+  const _SummaryRow({
+    required this.label,
+    required this.value,
+    this.mono = false,
+  });
+
+  final String label;
+  final String value;
+  final bool mono;
+
+  @override
+  Widget build(BuildContext context) {
+    final palette = StitchPalette.of(context);
+    return Padding(
+      padding: const EdgeInsets.symmetric(vertical: StitchSpace.xs),
+      child: Row(
+        children: [
+          Expanded(
+            child: Text(
+              label,
+              style: StitchText.bodyMd.copyWith(
+                color: palette[StitchColor.onSurfaceVariant],
+              ),
+            ),
+          ),
+          Text(
+            value,
+            style: (mono ? StitchText.monoMd : StitchText.labelLg).copyWith(
+              color: palette[StitchColor.onSurface],
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+}
+
+class _SuccessStep extends StatelessWidget {
+  const _SuccessStep({required this.state, required this.onOfferAnother});
+
+  final CreateRideState state;
+  final VoidCallback onOfferAnother;
+
+  @override
+  Widget build(BuildContext context) {
+    final palette = StitchPalette.of(context);
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        Icon(
+          Icons.check_circle_rounded,
+          size: 48,
+          color: palette[StitchColor.success],
+        ),
+        const SizedBox(height: StitchSpace.md),
+        Text(
+          state.createdRecurring
+              ? 'Your recurring ride is live and its group chat room is ready.'
+              : 'Your ride is published and visible to faculty colleagues.',
+          textAlign: TextAlign.center,
+          style: StitchText.bodyLg.copyWith(
+            color: palette[StitchColor.onSurface],
+          ),
+        ),
+        const SizedBox(height: StitchSpace.lg),
+        AppButton(
+          label: state.createdRecurring
+              ? 'Open recurring rides'
+              : 'View My Rides',
+          onPressed: () {
+            if (state.createdRecurring) {
+              context.push(AppShellRoutes.subscriptions);
+            } else {
+              context.go(AppShellRoutes.rides);
+            }
+          },
+        ),
+        const SizedBox(height: StitchSpace.sm),
+        AppButton(
+          label: 'Offer another ride',
+          secondary: true,
+          onPressed: onOfferAnother,
+        ),
+      ],
+    );
+  }
+}
+
+class _InlineAlert extends StatelessWidget {
+  const _InlineAlert({required this.message, required this.tone});
+
+  final String message;
+  final StatusTone tone;
+
+  @override
+  Widget build(BuildContext context) {
+    final palette = StitchPalette.of(context);
+    return DecoratedBox(
+      decoration: BoxDecoration(
+        color: palette[tone.background],
+        borderRadius: StitchRadius.md,
+      ),
+      child: Padding(
+        padding: const EdgeInsets.all(StitchSpace.md),
+        child: Row(
+          children: [
+            Icon(
+              Icons.error_outline_rounded,
+              size: StitchSpace.icon,
+              color: palette[tone.foreground],
+            ),
+            const SizedBox(width: StitchSpace.sm),
+            Expanded(
+              child: Text(
+                message,
+                style: StitchText.bodyMd.copyWith(
+                  color: palette[tone.foreground],
+                ),
+              ),
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+}
+
+class _FailureCard extends StatelessWidget {
+  const _FailureCard({required this.failure, required this.onRetry});
+
+  final CreateRideFailure failure;
+  final VoidCallback onRetry;
+
+  @override
+  Widget build(BuildContext context) {
+    final (title, actionLabel, onAction) = switch (failure.kind) {
+      CreateRideFailureKind.driverNotVerified => (
+        'Driver verification required',
+        'Go to Profile',
+        () => context.go(AppShellRoutes.profile),
+      ),
+      CreateRideFailureKind.avatarRequired => (
+        'Profile photo required',
+        'Go to Profile',
+        () => context.go(AppShellRoutes.profile),
+      ),
+      CreateRideFailureKind.emailVerificationRequired => (
+        'Email verification required',
+        'Go to Profile',
+        () => context.go(AppShellRoutes.profile),
+      ),
+      CreateRideFailureKind.offline => ('You are offline', 'Retry', onRetry),
+      CreateRideFailureKind.generic => (
+        'Could not publish ride',
+        'Try again',
+        onRetry,
+      ),
+    };
+
+    return ErrorState(
+      title: title,
+      message: failure.message,
+      actionLabel: actionLabel,
+      onRetry: onAction,
     );
   }
 }
