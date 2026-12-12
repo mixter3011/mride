@@ -23,6 +23,7 @@ class HomeCubit extends Cubit<HomeState> {
   GoogleMapController? _mapController;
   int _unreadNotificationCount = 0;
   int _routeRequestToken = 0;
+  int _ridesRefreshRequest = 0;
 
   int get unreadNotificationCount => _unreadNotificationCount;
 
@@ -110,10 +111,7 @@ class HomeCubit extends Cubit<HomeState> {
 
       List<RideData> nearbyRides = [];
       try {
-        final allNearbyRides = await _fetchNearbyRides(
-          userLocation,
-          currentUser: user,
-        );
+        final allNearbyRides = await _fetchNearbyRides(userLocation);
         nearbyRides = _withoutJoined(allNearbyRides, joinedRides);
       } catch (e) {
         ridesRefreshFailed = true;
@@ -165,10 +163,14 @@ class HomeCubit extends Cubit<HomeState> {
         to: to,
         currentUserId: current.currentUserId,
       );
-      emit(current.copyWith(searchResults: searchResults, isSearchMode: true));
+      final latest = _loaded;
+      if (latest == null) return;
+      emit(latest.copyWith(searchResults: searchResults, isSearchMode: true));
     } catch (e) {
       debugPrint('Search error: $e');
-      emit(current.copyWith(searchResults: [], isSearchMode: true));
+      final latest = _loaded;
+      if (latest == null) return;
+      emit(latest.copyWith(searchResults: [], isSearchMode: true));
     }
   }
 
@@ -182,36 +184,32 @@ class HomeCubit extends Cubit<HomeState> {
     final current = _loaded;
     if (current == null) return;
 
-    try {
-      var failed = false;
-      final results = await Future.wait([
-        _rideService.getMyRides().catchError((e) {
-          failed = true;
-          return <RideData>[];
-        }),
-        _fetchNearbyRides(
-          current.userLocation,
-          currentUser: current.user,
-        ).catchError((e) {
-          failed = true;
-          return <RideData>[];
-        }),
-      ]);
+    final request = ++_ridesRefreshRequest;
+    emit(current.copyWith(isRefreshingRides: true));
+    var failed = false;
+    final results = await Future.wait([
+      _rideService.getMyRides().catchError((_) {
+        failed = true;
+        return current.joinedRides;
+      }),
+      _fetchNearbyRides(current.userLocation).catchError((_) {
+        failed = true;
+        return current.nearbyRides;
+      }),
+    ]);
 
-      final joinedRides = results[0];
-      final nearbyRides = _withoutJoined(results[1], joinedRides);
-
-      await refreshUnreadCount();
-
-      final latest = _loaded ?? current;
-      emit(
-        latest.copyWith(
-          nearbyRides: nearbyRides,
-          joinedRides: joinedRides,
-          ridesRefreshFailed: failed,
-        ),
-      );
-    } catch (_) {}
+    final latest = _loaded;
+    if (latest == null || request != _ridesRefreshRequest || isClosed) return;
+    final joinedRides = results[0];
+    emit(
+      latest.copyWith(
+        nearbyRides: _withoutJoined(results[1], joinedRides),
+        joinedRides: joinedRides,
+        ridesRefreshFailed: failed,
+        isRefreshingRides: false,
+      ),
+    );
+    await refreshUnreadCount();
   }
 
   /// Joins a ride through the existing [RideService] and refreshes the lists.
@@ -320,23 +318,12 @@ class HomeCubit extends Cubit<HomeState> {
     controller.animateCamera(CameraUpdate.newLatLngBounds(bounds, 96.0));
   }
 
-  Future<List<RideData>> _fetchNearbyRides(
-    LatLng userLocation, {
-    UserEntity? currentUser,
-  }) async {
-    const radiusKm = 10.0;
-
-    final latOffset = radiusKm / 111.0;
-    final lngOffset =
-        radiusKm / (111.0 * math.cos(userLocation.latitude * math.pi / 180));
-
+  Future<List<RideData>> _fetchNearbyRides(LatLng userLocation) async {
     final response = await _rideService.getNearbyRides(
       fromLat: userLocation.latitude,
       fromLng: userLocation.longitude,
-      toLat: userLocation.latitude + latOffset,
-      toLng: userLocation.longitude + lngOffset,
-      radius: radiusKm,
-      currentUserId: currentUser?.id.toString(),
+      radius: 10,
+      windowHours: 168,
     );
 
     return response.data;

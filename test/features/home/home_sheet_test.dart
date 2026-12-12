@@ -65,6 +65,7 @@ Widget wrapSheet({
   ThemeMode themeMode = ThemeMode.light,
   ValueChanged<HomeRideItem>? onJoin,
   VoidCallback? onOffer,
+  VoidCallback? onRefresh,
 }) {
   return ShadApp(
     theme: lightShadTheme,
@@ -83,7 +84,7 @@ Widget wrapSheet({
             onJoin: onJoin ?? (_) {},
             onDetails: (_) {},
             onOfferRide: onOffer ?? () {},
-            onRetry: () {},
+            onRetry: onRefresh ?? () {},
             onClearSearch: () {},
           ),
         ],
@@ -179,21 +180,25 @@ void main() {
       expect(joined?.id, 2);
     });
 
-    testWidgets('shows empty state with Offer a ride action in dark mode', (
+    testWidgets('offers refresh and Offer a ride when nearby is empty', (
       tester,
     ) async {
       var offered = false;
+      var refreshed = false;
       await tester.pumpWidget(
         wrapSheet(
           items: const [],
           themeMode: ThemeMode.dark,
           onOffer: () => offered = true,
+          onRefresh: () => refreshed = true,
         ),
       );
       await tester.pumpAndSettle();
 
       expect(find.text('No rides nearby right now'), findsWidgets);
       expect(find.byType(EmptyState), findsOneWidget);
+      await tester.tap(find.byTooltip('Refresh rides'));
+      expect(refreshed, isTrue);
       await tester.tap(find.text('Offer a ride'));
       expect(offered, isTrue);
     });

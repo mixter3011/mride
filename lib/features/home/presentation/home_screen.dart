@@ -481,6 +481,7 @@ class _HomeScreenState extends State<HomeScreen> {
           isLoading: loaded == null,
           isSearchMode: loaded?.isSearchMode ?? false,
           refreshFailed: loaded?.ridesRefreshFailed ?? false,
+          isRefreshing: loaded?.isRefreshingRides ?? false,
           selectedRideId: loaded?.selectedRideId,
           onSelect: (item) =>
               context.read<HomeCubit>().selectRide(item.id, panCamera: true),

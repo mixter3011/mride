@@ -32,6 +32,7 @@ The user adds tasks at the bottom of the table. The agent updates statuses and t
 | F06a | Home layout per Stitch: Request/Offer control, single location card, draggable nearby sheet with ride cards & empty state | [x] | T02, T09 | Layout matches Stitch in light/dark; own rides pinned with role chip; empty state has "Offer a ride"; tests pass |
 | F06b | Map car markers rotated by `heading_deg`, idle pulse, time chip, card-marker sync, own rides pinned; cap animated markers at ~20 | [x] | T02, T09 | Rotated markers with pulse and time chip; tap marker selects card & card tap pans map; capped at 20 animated markers |
 | F06c | Cached route line for the selected ride (one Directions request per origin/destination pair, never on pan, straight-line fallback) | [x] | T02, T09 | Route requested once per distinct pair and cached in memory; straight-line fallback on error; never called on pan |
+| F06d | Fix discovery of rides offered by other users | [~] | T02 | A passenger can refresh Home and see matching one-off offers for today and later in the week. Two-account device retest pending |
 | F07 | Full-screen location search per Stitch: saved, recent, campus, choose-on-map, "Use current location", Places Autocomplete (New) with debounce, session tokens, stale-request cancel, local-first results, Google attribution when predictions are shown, loading/empty/error/offline states | [x] | T10a (done); T10b, T10c | Keyboard never covers results; fast first paint; tests for debounce, cancel and out-of-order responses |
 | F07a | Full-screen search UI with saved, recent, single campus point, Choose on map, and "Use current location" | [x] | T10a | Two pinned fields + single scroller; loads `/places/saved`, `/places/recent`, `/places/campus` (404-safe); GPS permission notice; tests pass |
 | F07b | Places Autocomplete (New) with 200ms debounce, session tokens, stale-request cancel, local-first results, details-on-select, and Google attribution | [x] | T10a | Debounce, cancel, out-of-order, session-token, local-first, and "Powered by Google" attribution tests pass |
@@ -51,6 +52,7 @@ The user adds tasks at the bottom of the table. The agent updates statuses and t
 Live trip tracking · Google photo import · Google login.
 
 ## Open questions / blockers
+- F06d: Confirm the deployed API returns a newly published one-off ride to another account for a pickup within 10 km and a departure within seven days. Record the ride ID, departure and pickup area if a fresh build still cannot find it.
 - FUI-recovery: Does a fresh iPhone debug run from `frontend-redesign` show the redesigned shell and pass the Offer, navigation and Account settings steps in the latest handoff? Include the tested commit if anything differs.
 - F04d-1: Does the physical iPhone on the current debug build show the new campus landing and print either `MRIDE landing tap` line? The current router passed both signed-out widget taps. Remove the temporary device prints once the handset cause is identified.
 <!-- Agent records the exact question here. -->
@@ -76,6 +78,13 @@ Live trip tracking · Google photo import · Google login.
 
 
 ## Handoff notes (newest first; one entry per session)
+
+### 2026-12-12 — F06d — cross-account ride discovery
+
+- Home now sends the pickup, 10 km radius and seven-day window as query parameters to `GET /rides/nearby`. Home leaves the default destination unset and keeps the API's matching and ordering. Valid results with a missing driver phone or profile coordinates now parse.
+- Added **Refresh rides** to the nearby sheet and retained the last results on refresh failure. One-off publishing still uses the existing API and UTC departure timestamps. Recurring offers belong in Recurring rides.
+- All 81 Flutter tests passed, including the mocked driver-to-passenger regression and the refresh control. Analysis reported 10 existing info findings outside the changed files and no warnings.
+- Two-account retest on the same backend and current build. Keep account B on **Home → Request** with its pickup within 10 km of the test ride. From account A, publish two rides with **Repeat** off, one later today and one two days out. Tap **Refresh rides** on B and verify both cards, then open one to check its departure time.
 
 ### 2026-12-12 — FUI-recovery — redesigned checkout and device fixes
 

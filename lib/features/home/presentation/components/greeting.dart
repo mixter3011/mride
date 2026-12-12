@@ -388,6 +388,7 @@ class _RideDetailsBottomSheet extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    final phone = rideData.driver.phone;
     return DraggableScrollableSheet(
       initialChildSize: 0.7,
       minChildSize: 0.5,
@@ -545,22 +546,27 @@ class _RideDetailsBottomSheet extends StatelessWidget {
                               ),
                             ),
                             const SizedBox(height: 8),
-                            Row(
-                              children: [
-                                Icon(Icons.phone, color: Colors.grey.shade600),
-                                const SizedBox(width: 8),
-                                Text(rideData.driver.phone),
-                                if (rideData.driver.phoneVerified) ...[
-                                  const SizedBox(width: 8),
-                                  const Icon(
-                                    Icons.verified,
-                                    size: 16,
-                                    color: Colors.green,
+                            if (phone != null && phone.isNotEmpty) ...[
+                              Row(
+                                children: [
+                                  Icon(
+                                    Icons.phone,
+                                    color: Colors.grey.shade600,
                                   ),
+                                  const SizedBox(width: 8),
+                                  Text(phone),
+                                  if (rideData.driver.phoneVerified) ...[
+                                    const SizedBox(width: 8),
+                                    const Icon(
+                                      Icons.verified,
+                                      size: 16,
+                                      color: Colors.green,
+                                    ),
+                                  ],
                                 ],
-                              ],
-                            ),
-                            const SizedBox(height: 4),
+                              ),
+                              const SizedBox(height: 4),
+                            ],
                             Row(
                               children: [
                                 Icon(Icons.email, color: Colors.grey.shade600),
@@ -579,10 +585,9 @@ class _RideDetailsBottomSheet extends StatelessWidget {
                               Expanded(
                                 child: ElevatedButton(
                                   onPressed: isJoined
-                                      ? () => _callDriver(
-                                          context,
-                                          rideData.driver.phone,
-                                        )
+                                      ? (phone != null && phone.isNotEmpty
+                                            ? () => _callDriver(context, phone)
+                                            : null)
                                       : () {
                                           Navigator.pop(context);
                                           _joinRide(context, rideData);

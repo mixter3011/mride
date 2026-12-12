@@ -11,6 +11,7 @@ class NearbyRidesSheet extends StatefulWidget {
     required this.isLoading,
     required this.isSearchMode,
     required this.refreshFailed,
+    this.isRefreshing = false,
     required this.selectedRideId,
     required this.onSelect,
     required this.onJoin,
@@ -24,6 +25,7 @@ class NearbyRidesSheet extends StatefulWidget {
   final bool isLoading;
   final bool isSearchMode;
   final bool refreshFailed;
+  final bool isRefreshing;
   final int? selectedRideId;
   final ValueChanged<HomeRideItem> onSelect;
   final ValueChanged<HomeRideItem> onJoin;
@@ -148,12 +150,24 @@ class _NearbyRidesSheetState extends State<NearbyRidesSheet> {
                       ),
                       onPressed: onClearSearch,
                       child: const Text('Clear search'),
+                    )
+                  else if (!isLoading)
+                    IconButton(
+                      tooltip: 'Refresh rides',
+                      constraints: const BoxConstraints.tightFor(
+                        width: StitchSpace.touchTarget,
+                        height: StitchSpace.touchTarget,
+                      ),
+                      onPressed: widget.isRefreshing ? null : onRetry,
+                      icon: const Icon(Icons.refresh_rounded),
                     ),
                 ],
               ),
               if (refreshFailed && !isLoading) ...[
                 const SizedBox(height: StitchSpace.sm),
-                _RefreshFailedBanner(onRetry: onRetry),
+                _RefreshFailedBanner(
+                  onRetry: widget.isRefreshing ? null : onRetry,
+                ),
               ],
               const SizedBox(height: StitchSpace.md),
               if (isLoading)
@@ -198,7 +212,7 @@ class _NearbyRidesSheetState extends State<NearbyRidesSheet> {
 class _RefreshFailedBanner extends StatelessWidget {
   const _RefreshFailedBanner({required this.onRetry});
 
-  final VoidCallback onRetry;
+  final VoidCallback? onRetry;
 
   @override
   Widget build(BuildContext context) {

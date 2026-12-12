@@ -1,7 +1,10 @@
 import 'dart:async';
 
+import 'package:dio/dio.dart';
+import 'package:flutter_secure_storage/flutter_secure_storage.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:google_maps_flutter/google_maps_flutter.dart';
+import 'package:mride/core/network/dio_client.dart';
 import 'package:mride/core/services/ride.dart';
 import 'package:mride/core/services/route_polyline_cache.dart';
 import 'package:mride/features/home/domain/entities/user_entity.dart';
@@ -99,17 +102,166 @@ class _FakeRideService extends RideService {
   Future<NearbyRidesResponse> getNearbyRides({
     required double fromLat,
     required double fromLng,
-    required double toLat,
-    required double toLng,
+    double? toLat,
+    double? toLng,
     required double radius,
-    String? currentUserId,
+    int windowHours = 24,
   }) async => NearbyRidesResponse(message: 'ok', data: nearby);
 }
 
 void main() {
+  TestWidgetsFlutterBinding.ensureInitialized();
+
   setUp(() {
     SharedPreferences.setMockInitialValues({});
+    FlutterSecureStorage.setMockInitialValues({});
   });
+
+  test(
+    'Home refresh shows other drivers’ same-day and future offers',
+    () async {
+      final offers = <Map<String, dynamic>>[];
+      var nearbyUnavailable = false;
+      final transport = Dio(BaseOptions(baseUrl: DioClient.baseUrl));
+      final client = DioClient.test();
+      await client.init(transport: transport);
+      addTearDown(client.dispose);
+      transport.interceptors.add(
+        InterceptorsWrapper(
+          onRequest: (request, handler) {
+            final departureStamp = request.data is Map
+                ? request.data['departure_time'] as String?
+                : null;
+            switch (request.path) {
+              case '/ride/create':
+                expect(request.headers['Authorization'], 'Bearer test-driver');
+                expect(request.method, 'POST');
+                final body = request.data as Map<String, dynamic>;
+                expect(departureStamp, endsWith('Z'));
+                offers.add({
+                  'ride': {
+                    ...body,
+                    'id': offers.length + 1,
+                    'user_id': 9,
+                    'from_latitude': 28.45,
+                    'from_longitude': 77.28,
+                    'to_latitude': 28.46,
+                    'to_longitude': 77.29,
+                    'status': 'active',
+                    'created_at': '2026-12-12T03:00:00Z',
+                    'updated_at': '2026-12-12T03:00:00Z',
+                  },
+                  'driver': {
+                    'id': 9,
+                    'full_name': 'Test Driver',
+                    'email': 'driver@example.test',
+                    'phone_verified': false,
+                    'phone': null,
+                    'latitude': null,
+                    'longitude': null,
+                    'created_at': '2026-12-12T03:00:00Z',
+                    'updated_at': '2026-12-12T03:00:00Z',
+                    'avatar_url': null,
+                  },
+                  'available_seats': 3,
+                  'has_passengers': false,
+                  'is_live': false,
+                });
+              case '/rides/my':
+                expect(
+                  request.headers['Authorization'],
+                  'Bearer test-passenger',
+                );
+              case '/rides/nearby':
+                expect(
+                  request.headers['Authorization'],
+                  'Bearer test-passenger',
+                );
+                expect(request.method, 'GET');
+                expect(request.data, isNull);
+                expect(request.queryParameters, {
+                  'from_lat': 28.45,
+                  'from_lng': 77.28,
+                  'radius': 10,
+                  'window_hours': 168,
+                });
+                if (nearbyUnavailable) {
+                  handler.reject(DioException(requestOptions: request));
+                  return;
+                }
+              case '/rides/search':
+                handler.resolve(
+                  Response<Map<String, dynamic>>(
+                    requestOptions: request,
+                    statusCode: 200,
+                    data: {'message': 'OK', 'data': null},
+                  ),
+                );
+                return;
+              default:
+                fail('Unexpected API path ${request.path}');
+            }
+            handler.resolve(
+              Response<Map<String, dynamic>>(
+                requestOptions: request,
+                statusCode: 200,
+                data: {
+                  'message': 'OK',
+                  'data': request.path == '/rides/nearby' ? offers : [],
+                },
+              ),
+            );
+          },
+        ),
+      );
+      final rides = RideService(dioClient: client);
+      final home = HomeCubit(_FakeUserRepo(), rides, _FakeNotifRepo());
+      addTearDown(home.close);
+      await client.saveTokens('test-passenger', 'test-refresh');
+      await home.loadUserProfile();
+      expect(home.orderedItemsFor(home.state as HomeLoaded), isEmpty);
+
+      await client.saveTokens('test-driver', 'test-refresh');
+      final departures = [
+        DateTime(2026, 12, 12, 18),
+        DateTime(2026, 12, 15, 8),
+      ];
+      for (final departure in departures) {
+        expect(
+          await rides.createRide(
+            carNumber: 'HR51AB1234',
+            carModel: 'Test car',
+            passengerCount: 3,
+            price: 45,
+            fromLocation: 'Sector 31',
+            toLocation: 'Campus Gate 1',
+            departureTime: departure,
+          ),
+          isTrue,
+        );
+      }
+      await client.saveTokens('test-passenger', 'test-refresh');
+      await home.refreshRides();
+
+      final state = home.state as HomeLoaded;
+      final visible = home.orderedItemsFor(state);
+      expect(state.ridesRefreshFailed, isFalse);
+      expect(visible.map((item) => item.id), [1, 2]);
+      expect(visible.map((item) => item.role), [null, null]);
+      expect(visible.map((item) => item.data.ride.departureTime), departures);
+
+      nearbyUnavailable = true;
+      await home.refreshRides();
+      final failedState = home.state as HomeLoaded;
+      expect(failedState.ridesRefreshFailed, isTrue);
+      expect(failedState.isRefreshingRides, isFalse);
+      expect(home.orderedItemsFor(failedState).map((item) => item.id), [1, 2]);
+      expect(
+        await rides.searchRidesByText(from: 'Unknown pickup', to: 'Campus'),
+        isEmpty,
+      );
+    },
+  );
 
   group('RoutePolylineCache', () {
     test(

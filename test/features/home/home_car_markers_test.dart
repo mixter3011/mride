@@ -104,10 +104,10 @@ class _FakeRideService extends RideService {
   Future<NearbyRidesResponse> getNearbyRides({
     required double fromLat,
     required double fromLng,
-    required double toLat,
-    required double toLng,
+    double? toLat,
+    double? toLng,
     required double radius,
-    String? currentUserId,
+    int windowHours = 24,
   }) async => NearbyRidesResponse(message: 'ok', data: nearby);
 }
 

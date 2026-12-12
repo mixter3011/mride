@@ -9,6 +9,7 @@ Status key: **FIX** = change when implementing (do not copy from Stitch) · **HI
 | Landing, System states (empty) | Hotlinked remote illustration with a gate sign reading "CITY UNIVERSITY" | Bundle a local asset with neutral text. Never load design-time image URLs at runtime (all `lh3.googleusercontent.com` images are placeholders, including the avatars) |
 | Landing trust chips | "Campus ID", "SOS & Share" | Use "Verified faculty email" and "Chat with co-travellers". Remove "Fair split" from Landing and Offer under the operator’s price decision |
 | Home Request and Offer | Mode switch and notification bell above the map | Add a Home menu button beside the mode switch per the device feedback. The four Stitch bottom tabs stay the primary navigation. The menu also links to Notifications, Recurring rides and Account settings |
+| Home Request | Filters beside the nearby ride count | Use a Refresh rides control in this slot to pick up new offers. Expose filters only when their fields are defined |
 | Profile | Log out at the bottom of the Profile tab | Place Log out and Log out of all devices in Account settings. Link to it from Profile and the Home menu |
 | Notification times | "2m", "1h", "Yesterday", "Oct 28" | Keep. Formatter: < 1 h "12m", < 24 h "5h", yesterday "Yesterday", else date (year if not current). Never weeks |
 | Sign up footer | "Already verified? Sign in" | "Already have an account? Sign in" |

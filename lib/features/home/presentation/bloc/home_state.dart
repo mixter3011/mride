@@ -23,6 +23,7 @@ class HomeLoaded extends HomeState {
   final bool selectedRouteIsFallback;
   final String? pickupLabel;
   final bool ridesRefreshFailed;
+  final bool isRefreshingRides;
 
   HomeLoaded({
     required this.user,
@@ -39,6 +40,7 @@ class HomeLoaded extends HomeState {
     this.selectedRouteIsFallback = false,
     this.pickupLabel,
     this.ridesRefreshFailed = false,
+    this.isRefreshingRides = false,
   });
 
   HomeLoaded copyWith({
@@ -54,6 +56,7 @@ class HomeLoaded extends HomeState {
     bool? selectedRouteIsFallback,
     String? pickupLabel,
     bool? ridesRefreshFailed,
+    bool? isRefreshingRides,
   }) {
     return HomeLoaded(
       user: user,
@@ -76,6 +79,7 @@ class HomeLoaded extends HomeState {
           : (selectedRouteIsFallback ?? this.selectedRouteIsFallback),
       pickupLabel: pickupLabel ?? this.pickupLabel,
       ridesRefreshFailed: ridesRefreshFailed ?? this.ridesRefreshFailed,
+      isRefreshingRides: isRefreshingRides ?? this.isRefreshingRides,
     );
   }
 }
