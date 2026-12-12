@@ -50,6 +50,8 @@ class AppShell extends StatefulWidget {
 }
 
 class _AppShellState extends State<AppShell> {
+  final _scaffoldKey = GlobalKey<ScaffoldState>();
+
   @override
   void initState() {
     super.initState();
@@ -68,6 +70,17 @@ class _AppShellState extends State<AppShell> {
     widget.badgeCubit.refresh();
   }
 
+  void _openMenu() => _scaffoldKey.currentState?.openDrawer();
+
+  void _selectMenuDestination(String location, AppTab? tab) {
+    _scaffoldKey.currentState?.closeDrawer();
+    if (tab != null) {
+      _handleTabSelected(tab);
+    } else {
+      context.push(location);
+    }
+  }
+
   @override
   Widget build(BuildContext context) {
     final selectedTab = AppShellRoutes.tabForLocation(widget.location);
@@ -75,10 +88,119 @@ class _AppShellState extends State<AppShell> {
     return BlocProvider<NotificationBadgeCubit>.value(
       value: widget.badgeCubit,
       child: Scaffold(
-        body: widget.child,
+        key: _scaffoldKey,
+        drawer: _AppMenu(
+          location: widget.location,
+          onSelected: _selectMenuDestination,
+        ),
+        drawerEnableOpenDragGesture: false,
+        body: AppMenuScope(openMenu: _openMenu, child: widget.child),
         bottomNavigationBar: AppBottomNav(
           selected: selectedTab,
           onSelected: _handleTabSelected,
+        ),
+      ),
+    );
+  }
+}
+
+class AppMenuScope extends InheritedWidget {
+  const AppMenuScope({super.key, required this.openMenu, required super.child});
+
+  final VoidCallback openMenu;
+
+  static VoidCallback? maybeOpenMenuOf(BuildContext context) =>
+      context.dependOnInheritedWidgetOfExactType<AppMenuScope>()?.openMenu;
+
+  @override
+  bool updateShouldNotify(AppMenuScope oldWidget) =>
+      openMenu != oldWidget.openMenu;
+}
+
+class _AppMenu extends StatelessWidget {
+  const _AppMenu({required this.location, required this.onSelected});
+
+  final String location;
+  final void Function(String location, AppTab? tab) onSelected;
+
+  static const _items = [
+    ('Home', Icons.home_rounded, AppShellRoutes.home, AppTab.home),
+    (
+      'My Rides',
+      Icons.directions_car_rounded,
+      AppShellRoutes.rides,
+      AppTab.rides,
+    ),
+    (
+      'Chats',
+      Icons.chat_bubble_outline_rounded,
+      AppShellRoutes.chats,
+      AppTab.chats,
+    ),
+    (
+      'Profile',
+      Icons.person_outline_rounded,
+      AppShellRoutes.profile,
+      AppTab.profile,
+    ),
+    (
+      'Notifications',
+      Icons.notifications_none_rounded,
+      AppShellRoutes.notifications,
+      null,
+    ),
+    (
+      'Recurring rides',
+      Icons.repeat_rounded,
+      AppShellRoutes.subscriptions,
+      null,
+    ),
+    (
+      'Account settings',
+      Icons.settings_outlined,
+      AppShellRoutes.settings,
+      null,
+    ),
+  ];
+
+  @override
+  Widget build(BuildContext context) {
+    final palette = StitchPalette.of(context);
+    return Drawer(
+      semanticLabel: 'Navigation menu',
+      backgroundColor: palette[StitchColor.surfaceContainerLowest],
+      child: SafeArea(
+        child: ListView(
+          padding: const EdgeInsets.all(StitchSpace.lg),
+          children: [
+            Padding(
+              padding: const EdgeInsets.only(
+                left: StitchSpace.md,
+                bottom: StitchSpace.md,
+              ),
+              child: Text(
+                'MRIDE',
+                style: StitchText.titleLg.copyWith(
+                  color: palette[StitchColor.onSurface],
+                ),
+              ),
+            ),
+            for (final (label, icon, path, tab) in _items)
+              ListTile(
+                minTileHeight: StitchSpace.touchTarget,
+                leading: Icon(icon, size: StitchSpace.navIcon),
+                title: Text(label, style: StitchText.labelLg),
+                shape: RoundedRectangleBorder(borderRadius: StitchRadius.md),
+                iconColor: palette[StitchColor.onSurfaceVariant],
+                textColor: palette[StitchColor.onSurface],
+                selected:
+                    tab != null &&
+                    tab == AppShellRoutes.tabForLocation(location),
+                selectedColor: palette[StitchColor.primary],
+                selectedTileColor: palette[StitchColor.surfaceContainerLow],
+                onTap: () => onSelected(path, tab),
+              ),
+          ],
         ),
       ),
     );

@@ -1,7 +1,20 @@
 import 'package:flutter/material.dart';
+import 'package:flutter_bloc/flutter_bloc.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:mride/core/services/location.dart';
+import 'package:mride/core/services/ride.dart';
+import 'package:mride/core/services/route_polyline_cache.dart';
+import 'package:mride/core/services/subscription.dart';
+import 'package:mride/features/home/domain/entities/user_entity.dart';
+import 'package:mride/features/home/domain/repositories/user_repository.dart';
+import 'package:mride/features/home/presentation/bloc/home_cubit.dart';
+import 'package:mride/features/home/presentation/bloc/toggle_cubit.dart';
+import 'package:mride/features/home/presentation/components/home_top_bar.dart';
+import 'package:mride/features/home/presentation/home_screen.dart';
 import 'package:mride/features/notifications/domain/entities/notification_entity.dart';
 import 'package:mride/features/notifications/domain/repositories/notification_repository.dart';
+import 'package:mride/features/rides/presentation/components/ride_offer_form.dart';
+import 'package:mride/injection.dart';
 import 'package:mride/shared/navigation/app_shell.dart';
 import 'package:mride/shared/navigation/deep_link_resolver.dart';
 import 'package:mride/shared/navigation/notification_badge_cubit.dart';
@@ -39,6 +52,14 @@ class _FakeNotificationRepository implements NotificationRepository {
   Future<List<NotificationEntity>> getCachedNotifications() async => const [];
 }
 
+class _UnavailableUserRepository implements UserRepository {
+  @override
+  Future<UserEntity> getUserProfile() async => throw Exception('Offline');
+
+  @override
+  Future<void> logout() async {}
+}
+
 Widget _buildTestApp({
   required RouterConfig<Object> routerConfig,
   ThemeMode themeMode = ThemeMode.light,
@@ -52,6 +73,72 @@ Widget _buildTestApp({
 }
 
 void main() {
+  testWidgets('Home opens the ride form even if loading rides has failed', (
+    tester,
+  ) async {
+    await tester.binding.setSurfaceSize(const Size(320, 640));
+    addTearDown(() => tester.binding.setSurfaceSize(null));
+    final rideService = RideService();
+    getIt.registerSingleton(rideService);
+    getIt.registerSingleton(SubscriptionService());
+    getIt.registerSingleton(GoogleMapsLocationService());
+    getIt.registerSingleton(RoutePolylineCache(fetcher: (_, _) async => []));
+    addTearDown(getIt.reset);
+
+    final badgeCubit = NotificationBadgeCubit(_FakeNotificationRepository());
+    addTearDown(badgeCubit.close);
+    final router = AppRouter.createRouter(
+      initialLocation: AppRouter.home,
+      badgeCubit: badgeCubit,
+      shellOverrides: {
+        AppRouter.home: (_, _) => MultiBlocProvider(
+          providers: [
+            BlocProvider(
+              create: (_) => HomeCubit(
+                _UnavailableUserRepository(),
+                rideService,
+                _FakeNotificationRepository(),
+              ),
+            ),
+            BlocProvider(create: (_) => ToggleCubit()),
+          ],
+          child: const HomeScreen(),
+        ),
+      },
+      topLevelOverrides: {
+        AppRouter.locationSearch: (_, _) =>
+            const Scaffold(body: Text('Location picker page')),
+      },
+    );
+    addTearDown(router.dispose);
+    await tester.pumpWidget(_buildTestApp(routerConfig: router));
+    await tester.pumpAndSettle();
+
+    expect(find.text('Could not load Home'), findsOneWidget);
+    await tester.tap(find.text('Offer'));
+    await tester.pump();
+    expect(find.byType(RideOfferForm), findsOneWidget);
+    expect(find.text('Offer a ride'), findsOneWidget);
+    final pickupTile = find.ancestor(
+      of: find.text('Choose pickup location'),
+      matching: find.byType(InkWell),
+    );
+    await tester.tap(pickupTile);
+    await tester.pumpAndSettle();
+    expect(find.text('Location picker page'), findsOneWidget);
+    router.pop();
+    await tester.pumpAndSettle();
+
+    await tester.tap(find.text('Request'));
+    await tester.pump();
+    expect(find.byType(RideOfferForm), findsNothing);
+    expect(find.text('Could not load Home'), findsOneWidget);
+
+    await tester.tap(find.text('Offer'));
+    await tester.pumpAndSettle();
+    expect(find.byType(RideOfferForm), findsOneWidget);
+  });
+
   group('AppRouter shell and bottom navigation', () {
     testWidgets('switches across Home, My Rides, Chats, and Profile tabs', (
       tester,
@@ -144,6 +231,75 @@ void main() {
         find.bySemanticsLabel('Notifications, 120 unread'),
         findsOneWidget,
       );
+    });
+
+    testWidgets('Home opens the menu and each item opens its route', (
+      tester,
+    ) async {
+      final badgeCubit = NotificationBadgeCubit(_FakeNotificationRepository());
+      addTearDown(badgeCubit.close);
+      await tester.binding.setSurfaceSize(const Size(320, 640));
+      addTearDown(() => tester.binding.setSurfaceSize(null));
+      const tabs = {
+        'My Rides': AppRouter.rides,
+        'Chats': AppRouter.chats,
+        'Profile': AppRouter.profile,
+      };
+      const otherDestinations = {
+        'Notifications': AppRouter.notifications,
+        'Recurring rides': AppRouter.subscriptions,
+        'Account settings': AppRouter.settings,
+      };
+      final router = AppRouter.createRouter(
+        initialLocation: AppRouter.home,
+        badgeCubit: badgeCubit,
+        shellOverrides: {
+          AppRouter.home: (_, _) => BlocProvider(
+            create: (_) => ToggleCubit(),
+            child: const HomeTopBar(),
+          ),
+          for (final location in tabs.values)
+            location: (_, _) => Text('Page: $location'),
+        },
+        topLevelOverrides: {
+          for (final location in otherDestinations.values)
+            location: (_, _) => Scaffold(body: Text('Page: $location')),
+        },
+      );
+      addTearDown(router.dispose);
+
+      await tester.pumpWidget(_buildTestApp(routerConfig: router));
+      await tester.pumpAndSettle();
+      final menu = find.byType(Drawer);
+      final openMenu = find.byTooltip('Open navigation menu');
+      for (final entry in {...tabs, ...otherDestinations}.entries) {
+        await tester.tap(openMenu);
+        await tester.pumpAndSettle();
+        expect(menu, findsOneWidget);
+        final item = find.descendant(of: menu, matching: find.text(entry.key));
+        await tester.ensureVisible(item);
+        await tester.tap(item);
+        await tester.pumpAndSettle();
+        expect(menu, findsNothing);
+        expect(find.text('Page: ${entry.value}'), findsOneWidget);
+
+        if (otherDestinations.containsKey(entry.key)) {
+          router.pop();
+        } else {
+          await tester.tap(find.text('Home'));
+        }
+        await tester.pumpAndSettle();
+      }
+      await tester.tap(openMenu);
+      await tester.pumpAndSettle();
+      expect(
+        find.descendant(of: menu, matching: find.text('Log out')),
+        findsNothing,
+      );
+      await tester.tap(find.descendant(of: menu, matching: find.text('Home')));
+      await tester.pumpAndSettle();
+      expect(menu, findsNothing);
+      expect(openMenu, findsOneWidget);
     });
 
     testWidgets('opens deep-link ride stub and routes to My Rides', (

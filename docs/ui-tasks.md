@@ -15,7 +15,7 @@ The user adds tasks at the bottom of the table. The agent updates statuses and t
 | F02c | WebSocket reconnect on 4401 | [x] | T04 | Refresh once and reconnect with rotated access token |
 | F03 | App shell: navigation pattern per Stitch (default bottom nav: Home, Rides, Chats, Profile), notification bell with unread badge, route structure, deep-link target stub | [x] | - | Matches the Stitch shell in both themes; old drawer removed; route tests |
 | F03a | App shell, bottom nav, notification badge cubit/bell, ShellRoute wiring, deep-link resolver & ride stub | [x] | - | Shell renders in light/dark; tabs switch cleanly; unread badge reads `/notifications/unread-count`; deep-link tests pass |
-| F03b | Remove drawers from all feature screens and keep every existing destination reachable from the shell | [x] | - | No drawers remain; notification bell wired; Subscriptions and all existing routes reachable |
+| F03b | Remove the legacy feature drawers and keep every existing destination reachable from the shell | [x] | - | Notification bell, Recurring rides and existing routes reachable. The shared Home menu was added in FUI-recovery |
 | F04 | Auth screens per Stitch: landing, sign in (email + password only, no phone OTP), sign up (domain hint from config, password rules matching the backend policy, Terms/Privacy consent), OTP screen (6 boxes, resend countdown from Retry-After, wrong/expired/locked states), forgot/reset as a linear two-step flow that includes the code field, error mapping | [x] | T06a (done); T06c-T06e for the final OTP flow | Widget tests for validation, OTP states and error mapping; matches Stitch; no overlap of art and fields |
 | F04a | Stitch faculty landing and email-only sign in | [x] | T06a | Only email and password are sent. Faculty email validation and recovery entry work |
 | F04b | Stitch signup with consent and documented fields | [x] | T06a | Mobile required, policy links configurable, 8-character minimum |
@@ -26,6 +26,7 @@ The user adds tasks at the bottom of the table. The agent updates statuses and t
 | F04d-3 | Leave email domain enforcement to the server | [x] | T06 | Outside-domain email reaches the API |
 | F04d-4 | Normalize auth errors and optional phone payload | [x] | T23 | Both error shapes are safe and phone is omitted when absent |
 | F04d-5 | Document physical iPhone verification | [x] | - | Exact operator steps and diagnostic expectations |
+| FUI-recovery | Restore the redesigned app and fix Home, navigation and logout | [~] | - | Offer opens its sheet, menu entries reach their destinations, and logout lives in Account settings. Physical build retest pending |
 | F05 | Avatar: optional photo step after OTP, change/remove on Profile, `AppAvatar` used app-wide | [ ] | T07b-T07d | Crop/compress under 2 MB; presigned upload per contract; null avatar shows initials |
 | F06 | Home map + rides per Stitch: Offer/Request control, single location card, nearby cards, map car markers (rotated by `heading_deg`, idle pulse, time chip), card<->marker sync, own rides pinned with role chip, route line for the selected ride (cached, never on pan) | [x] | T02, T09 (done) | Joined ride shows in the nearby list; <= ~20 animated markers; route is requested once per origin/destination pair and cached; empty state has an action; cubit mapping tests |
 | F06a | Home layout per Stitch: Request/Offer control, single location card, draggable nearby sheet with ride cards & empty state | [x] | T02, T09 | Layout matches Stitch in light/dark; own rides pinned with role chip; empty state has "Offer a ride"; tests pass |
@@ -50,6 +51,7 @@ The user adds tasks at the bottom of the table. The agent updates statuses and t
 Live trip tracking · Google photo import · Google login.
 
 ## Open questions / blockers
+- FUI-recovery: Does a fresh iPhone debug run from `frontend-redesign` show the redesigned shell and pass the Offer, navigation and Account settings steps in the latest handoff? Include the tested commit if anything differs.
 - F04d-1: Does the physical iPhone on the current debug build show the new campus landing and print either `MRIDE landing tap` line? The current router passed both signed-out widget taps. Remove the temporary device prints once the handset cause is identified.
 <!-- Agent records the exact question here. -->
 - [Optional, operator to approve] Persist the route on the ride at creation (encoded polyline, distance, duration) so passengers read it from the ride instead of each calling the Routes API. Needs a backend task (T21). Until approved, the app computes and caches the route per origin/destination pair.
@@ -74,6 +76,20 @@ Live trip tracking · Google photo import · Google login.
 
 
 ## Handoff notes (newest first; one entry per session)
+
+### 2026-12-12 — FUI-recovery — redesigned checkout and device fixes
+
+- The shared checkout was on `main` at `9ff9c9c`, which runs the legacy screens and top-right logout. Switched to `frontend-redesign` before applying the fixes. Four tracked edits from `main` are preserved in the stash named `Preserve main working changes before UI recovery`. The sign-in API endpoint already matches the saved local change.
+- Home keeps the Stitch controls available when loading fails. Offer opens the existing ride form immediately. The themed menu uses the same routes as the bottom tabs and also opens Notifications, Recurring rides and Account settings. Both logout actions are in Account settings. Sign-in eligibility remains server-controlled.
+- All 80 Flutter tests passed. Widget tests opened the Offer location picker after a Home load failure, reached each menu route and exercised both sign-out actions. Flutter analysis reported the 23 baseline findings, all outside the changed files. iPhone verification is pending.
+
+**Physical iPhone retest**
+
+1. Stop the previous run. From this checkout, confirm `git branch --show-current` prints `frontend-redesign` and note `git log -1 --oneline`. Connect and unlock the iPhone, run `flutter devices`, then `flutter run -d <iphone-id>`.
+2. Sign in using an account you control and check the Home map with Request and Offer, the notification bell and bottom tabs for Home, My Rides, Chats and Profile.
+3. Tap **Offer** and look for the **Offer a ride** sheet with **Pickup**, **Destination** and **Continue**. Open a location picker and return without publishing. Tap **Request**, then **Offer** again. Confirm the sheet follows the selected mode. If Home shows a Retry state, check that Offer still opens.
+4. Tap the menu icon on Home. Open **My Rides**, **Chats**, **Profile**, **Notifications**, **Recurring rides** and **Account settings**, returning to Home between checks. Repeat the Offer and menu checks with **Profile → Dark theme** enabled.
+5. From **Profile → Account settings**, scroll to **Log out** and **Log out of all devices**. Open the all-devices confirmation and cancel, then use **Log out** and expect the sign-in screen.
 
 ### 2026-12-12 — F04d-5 — physical iPhone checklist
 

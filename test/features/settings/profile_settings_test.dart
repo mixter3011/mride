@@ -6,6 +6,7 @@ import 'package:mride/features/settings/domain/repositories/settings_repository.
 import 'package:mride/features/settings/presentation/bloc/settings_cubit.dart';
 import 'package:mride/features/settings/presentation/profile_screen.dart';
 import 'package:mride/features/settings/presentation/settings_screen.dart';
+import 'package:mride/shared/router/app_router.dart';
 import 'package:mride/shared/themes/shad_theme.dart';
 import 'package:mride/shared/themes/theme_cubit.dart';
 import 'package:shadcn_ui/shadcn_ui.dart';
@@ -106,7 +107,7 @@ void main() {
         addTearDown(settingsCubit.close);
         addTearDown(themeCubit.close);
 
-        var didLogOut = false;
+        var didOpenSettings = false;
         await tester.pumpWidget(
           MultiBlocProvider(
             providers: [
@@ -118,7 +119,9 @@ void main() {
                 theme: lightShadTheme,
                 darkTheme: darkShadTheme,
                 themeMode: mode,
-                home: ProfileScreen(onLoggedOut: () => didLogOut = true),
+                home: ProfileScreen(
+                  onEditProfile: () => didOpenSettings = true,
+                ),
               ),
             ),
           ),
@@ -145,24 +148,75 @@ void main() {
         await tester.pumpAndSettle();
         expect(themeCubit.state, ThemeMode.dark);
 
-        // Log out of all devices confirmation
-        await tester.scrollUntilVisible(
-          find.text('Log out of all devices'),
-          200,
+        await tester.scrollUntilVisible(find.text('Account settings'), 200);
+        await tester.tap(find.text('Account settings'));
+        expect(didOpenSettings, isTrue);
+        expect(find.text('Log out', skipOffstage: false), findsNothing);
+        expect(
+          find.text('Log out of all devices', skipOffstage: false),
+          findsNothing,
         );
-        await tester.tap(find.text('Log out of all devices'));
-        await tester.pumpAndSettle();
-        expect(find.text('Log out of all devices?'), findsOneWidget);
-
-        await tester.tap(find.text('Log out all'));
-        await tester.pumpAndSettle();
-        expect(repo.loggedOutAll, isTrue);
-        expect(didLogOut, isTrue);
       },
     );
   });
 
   group('SettingsScreen', () {
+    for (final allDevices in [false, true]) {
+      testWidgets(
+        allDevices
+            ? 'logs out all devices after confirmation and opens sign-in'
+            : 'logs out the current device and opens sign-in',
+        (tester) async {
+          final repo = _FakeSettingsRepository();
+          final cubit = SettingsCubit(repo);
+          addTearDown(cubit.close);
+          final router = AppRouter.createRouter(
+            initialLocation: AppRouter.settings,
+            topLevelOverrides: {
+              AppRouter.settings: (_, _) => BlocProvider.value(
+                value: cubit,
+                child: const SettingsScreen(),
+              ),
+              '/sign-in': (_, _) => const Scaffold(body: Text('Sign-in page')),
+            },
+          );
+          addTearDown(router.dispose);
+          await tester.pumpWidget(
+            ShadApp.router(theme: lightShadTheme, routerConfig: router),
+          );
+          await tester.pumpAndSettle();
+
+          final action = find.text(
+            allDevices ? 'Log out of all devices' : 'Log out',
+          );
+          await tester.scrollUntilVisible(
+            action,
+            200,
+            scrollable: find
+                .descendant(
+                  of: find.byType(ListView),
+                  matching: find.byType(Scrollable),
+                )
+                .first,
+          );
+          await tester.pumpAndSettle();
+          await tester.ensureVisible(action);
+          await tester.pumpAndSettle();
+          await tester.tap(action);
+          await tester.pumpAndSettle();
+          if (allDevices) {
+            expect(find.text('Log out of all devices?'), findsOneWidget);
+            expect(repo.loggedOutAll, isFalse);
+            await tester.tap(find.text('Log out all'));
+            await tester.pumpAndSettle();
+          }
+          expect(repo.loggedOut, !allDevices);
+          expect(repo.loggedOutAll, allDevices);
+          expect(find.text('Sign-in page'), findsOneWidget);
+        },
+      );
+    }
+
     testWidgets('edits profile name and email without unsupported tabs', (
       tester,
     ) async {

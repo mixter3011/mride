@@ -26,6 +26,9 @@ class HomeScreen extends StatefulWidget {
 }
 
 class _HomeScreenState extends State<HomeScreen> {
+  static const _topBarHeight =
+      StitchSpace.sm + StitchSpace.touchTarget + 2 * StitchSpace.xs;
+
   final GlobalKey<RideSearchBarState> _searchBarKey =
       GlobalKey<RideSearchBarState>();
   final HomeCarMarkerRenderer _markerRenderer = HomeCarMarkerRenderer();
@@ -46,7 +49,6 @@ class _HomeScreenState extends State<HomeScreen> {
     if (homeCubit.state is! HomeLoaded) {
       homeCubit.loadUserProfile();
     }
-    BlocProvider.of<ToggleCubit>(context).switchToRequest();
   }
 
   @override
@@ -245,6 +247,11 @@ class _HomeScreenState extends State<HomeScreen> {
               if (toggleState is ToggleRequest) {
                 homeCubit.toggleUserMarker(true);
                 homeCubit.clearSearch();
+                setState(() {
+                  _sheetExtent = 0.36;
+                  _offerPreviewPoints = const [];
+                  _offerPreviewIsFallback = false;
+                });
               } else if (toggleState is ToggleOffer) {
                 homeCubit.toggleUserMarker(false);
                 homeCubit.clearSearch();
@@ -254,81 +261,43 @@ class _HomeScreenState extends State<HomeScreen> {
         ],
         child: BlocBuilder<HomeCubit, HomeState>(
           builder: (context, state) {
-            if (state is HomeError) {
-              return SafeArea(
-                child: Center(
-                  child: Padding(
-                    padding: const EdgeInsets.all(StitchSpace.lg),
-                    child: ConstrainedBox(
-                      constraints: const BoxConstraints(
-                        maxWidth: StitchSpace.authFormWidth,
-                      ),
-                      child: ErrorState(
-                        title: 'Could not load Home',
-                        message:
-                            'Something went wrong loading your rides. Check your connection and try again.',
-                        actionLabel: 'Try again',
-                        onRetry: () =>
-                            context.read<HomeCubit>().loadUserProfile(),
-                      ),
-                    ),
-                  ),
-                ),
-              );
-            }
-
             final loaded = state is HomeLoaded ? state : null;
+            final failed = state is HomeError;
             final items = loaded == null
                 ? const <HomeRideItem>[]
                 : context.read<HomeCubit>().orderedItemsFor(loaded);
             _scheduleCarMarkerSync(context, loaded, items);
 
-            return NotificationListener<DraggableScrollableNotification>(
-              onNotification: (n) {
-                if ((n.extent - _sheetExtent).abs() > 0.01) {
-                  setState(() => _sheetExtent = n.extent);
-                }
-                return false;
-              },
-              child: LayoutBuilder(
+            return BlocBuilder<ToggleCubit, ToggleState>(
+              builder: (context, toggle) => LayoutBuilder(
                 builder: (context, constraints) {
+                  final offering = toggle is ToggleOffer;
                   return Stack(
                     children: [
-                      Positioned.fill(child: _buildMap(context, loaded)),
-                      SafeArea(
-                        child: Column(
-                          children: [
-                            const SizedBox(height: StitchSpace.sm),
-                            const HomeTopBar(),
-                            BlocBuilder<ToggleCubit, ToggleState>(
-                              builder: (context, toggle) {
-                                if (toggle is ToggleOffer ||
-                                    toggle is ToggleOfferClosing) {
-                                  return const SizedBox.shrink();
-                                }
-                                return Padding(
-                                  padding: const EdgeInsets.only(
-                                    top: StitchSpace.md,
-                                  ),
-                                  child: RideSearchBar(
-                                    key: _searchBarKey,
-                                    initialPickup: loaded?.pickupLabel,
-                                    onTextSearch: _handleTextSearch,
-                                    onFieldsFilled: _handleFieldsFilled,
-                                    onOpenLocationSearch: (field) =>
-                                        _openLocationSearch(field, loaded),
-                                  ),
-                                );
-                              },
+                      if (!failed)
+                        Positioned.fill(child: _buildMap(context, loaded)),
+                      if (!offering && !failed)
+                        SafeArea(
+                          child: Padding(
+                            padding: const EdgeInsets.only(
+                              top: _topBarHeight + StitchSpace.md,
                             ),
-                          ],
+                            child: RideSearchBar(
+                              key: _searchBarKey,
+                              initialPickup: loaded?.pickupLabel,
+                              onTextSearch: _handleTextSearch,
+                              onFieldsFilled: _handleFieldsFilled,
+                              onOpenLocationSearch: (field) =>
+                                  _openLocationSearch(field, loaded),
+                            ),
+                          ),
                         ),
-                      ),
-                      BlocBuilder<ToggleCubit, ToggleState>(
-                        builder: (context, toggle) {
-                          if (toggle is ToggleOffer) {
-                            return RideOfferForm(
-                              shouldClose: false,
+                      if (offering)
+                        SafeArea(
+                          bottom: false,
+                          child: Padding(
+                            padding: const EdgeInsets.only(top: _topBarHeight),
+                            child: RideOfferForm(
                               onRoutePreviewChanged: (points, isFallback) {
                                 if (!mounted) return;
                                 setState(() {
@@ -336,18 +305,40 @@ class _HomeScreenState extends State<HomeScreen> {
                                   _offerPreviewIsFallback = isFallback;
                                 });
                               },
-                            );
-                          }
-                          if (toggle is ToggleOfferClosing) {
-                            return const RideOfferForm(shouldClose: true);
-                          }
-                          return _buildRequestOverlay(
+                            ),
+                          ),
+                        )
+                      else if (failed)
+                        _buildLoadError(context)
+                      else
+                        NotificationListener<DraggableScrollableNotification>(
+                          onNotification: (notification) {
+                            if ((notification.extent - _sheetExtent).abs() >
+                                0.01) {
+                              setState(
+                                () => _sheetExtent = notification.extent,
+                              );
+                            }
+                            return false;
+                          },
+                          child: _buildRequestOverlay(
                             context,
                             loaded,
                             items,
                             constraints.maxHeight,
-                          );
-                        },
+                          ),
+                        ),
+                      const Positioned(
+                        top: 0,
+                        left: 0,
+                        right: 0,
+                        child: SafeArea(
+                          bottom: false,
+                          child: Padding(
+                            padding: EdgeInsets.only(top: StitchSpace.sm),
+                            child: HomeTopBar(),
+                          ),
+                        ),
                       ),
                     ],
                   );
@@ -355,6 +346,28 @@ class _HomeScreenState extends State<HomeScreen> {
               ),
             );
           },
+        ),
+      ),
+    );
+  }
+
+  Widget _buildLoadError(BuildContext context) {
+    return SafeArea(
+      child: Center(
+        child: Padding(
+          padding: const EdgeInsets.all(StitchSpace.lg),
+          child: ConstrainedBox(
+            constraints: const BoxConstraints(
+              maxWidth: StitchSpace.authFormWidth,
+            ),
+            child: ErrorState(
+              title: 'Could not load Home',
+              message:
+                  'Something went wrong loading your rides. Check your connection and try again.',
+              actionLabel: 'Try again',
+              onRetry: context.read<HomeCubit>().loadUserProfile,
+            ),
+          ),
         ),
       ),
     );

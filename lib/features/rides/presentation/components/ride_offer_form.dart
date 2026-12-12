@@ -24,14 +24,12 @@ import 'package:mride/shared/widgets/stitch_components.dart';
 class RideOfferForm extends StatefulWidget {
   const RideOfferForm({
     super.key,
-    this.shouldClose = false,
     this.cubit,
     this.onPickRoute,
     this.onRoutePreviewChanged,
     this.onRidePublished,
   });
 
-  final bool shouldClose;
   final CreateRideCubit? cubit;
   final Future<LocationSearchResult?> Function(
     BuildContext context,

@@ -8,6 +8,8 @@ Status key: **FIX** = change when implementing (do not copy from Stitch) · **HI
 | `sign in/signin`, `profile settings/profile settings` | `...@mriirs.edu.in` (the later screens already use `mriu.edu.in`) | The institute domain is `mriu.edu.in`. Read hints from config |
 | Landing, System states (empty) | Hotlinked remote illustration with a gate sign reading "CITY UNIVERSITY" | Bundle a local asset with neutral text. Never load design-time image URLs at runtime (all `lh3.googleusercontent.com` images are placeholders, including the avatars) |
 | Landing trust chips | "Campus ID", "SOS & Share" | Use "Verified faculty email" and "Chat with co-travellers". Remove "Fair split" from Landing and Offer under the operator’s price decision |
+| Home Request and Offer | Mode switch and notification bell above the map | Add a Home menu button beside the mode switch per the device feedback. The four Stitch bottom tabs stay the primary navigation. The menu also links to Notifications, Recurring rides and Account settings |
+| Profile | Log out at the bottom of the Profile tab | Place Log out and Log out of all devices in Account settings. Link to it from Profile and the Home menu |
 | Notification times | "2m", "1h", "Yesterday", "Oct 28" | Keep. Formatter: < 1 h "12m", < 24 h "5h", yesterday "Yesterday", else date (year if not current). Never weeks |
 | Sign up footer | "Already verified? Sign in" | "Already have an account? Sign in" |
 | Sign up | No Terms of Service / Privacy Policy consent (the old app had it) | Keep the consent checkbox with links per F04. Use the environment-backed policy links per the operator answer. Replace dev URLs before release |

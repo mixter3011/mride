@@ -66,6 +66,70 @@ class _SettingsScreenState extends State<SettingsScreen> {
     )?.showSnackBar(SnackBar(content: Text(message)));
   }
 
+  Future<void> _confirmLogoutAll() async {
+    final cubit = context.read<SettingsCubit>();
+    final palette = StitchPalette.of(context);
+    final confirmed = await showDialog<bool>(
+      context: context,
+      builder: (dialogContext) => AlertDialog(
+        backgroundColor: palette[StitchColor.surfaceContainerLowest],
+        title: Text(
+          'Log out of all devices?',
+          style: StitchText.titleLg.copyWith(
+            color: palette[StitchColor.onSurface],
+          ),
+        ),
+        content: Text(
+          'This ends your session on every phone or tablet where you are signed in.',
+          style: StitchText.bodyMd.copyWith(
+            color: palette[StitchColor.onSurfaceVariant],
+          ),
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.of(dialogContext).pop(false),
+            child: const Text('Cancel'),
+          ),
+          FilledButton(
+            style: FilledButton.styleFrom(
+              backgroundColor: palette[StitchColor.error],
+              foregroundColor: palette[StitchColor.onError],
+            ),
+            onPressed: () => Navigator.of(dialogContext).pop(true),
+            child: const Text('Log out all'),
+          ),
+        ],
+      ),
+    );
+    if (confirmed == true) {
+      await cubit.logoutAll();
+    }
+  }
+
+  Widget _buildSessionActions(BuildContext context) {
+    final palette = StitchPalette.of(context);
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        AppButton(
+          label: 'Log out',
+          secondary: true,
+          onPressed: context.read<SettingsCubit>().logout,
+        ),
+        const SizedBox(height: StitchSpace.sm),
+        TextButton(
+          style: TextButton.styleFrom(
+            minimumSize: const Size(double.infinity, StitchSpace.touchTarget),
+            foregroundColor: palette[StitchColor.error],
+            textStyle: StitchText.labelLg,
+          ),
+          onPressed: _confirmLogoutAll,
+          child: const Text('Log out of all devices'),
+        ),
+      ],
+    );
+  }
+
   @override
   Widget build(BuildContext context) {
     final palette = StitchPalette.of(context);
@@ -87,6 +151,8 @@ class _SettingsScreenState extends State<SettingsScreen> {
           setState(() => _awaitingPhoneCode = false);
           _phoneCodeController.clear();
           _showSnack(context, 'Mobile number updated.');
+        } else if (state is SettingsLoggedOut) {
+          context.goNamed('signIn');
         } else if (state is SettingsError) {
           _showSnack(context, state.message);
         }
@@ -164,23 +230,20 @@ class _SettingsScreenState extends State<SettingsScreen> {
                       );
                     }
                     if (state is SettingsError && !_hydrated) {
-                      return Center(
-                        child: Padding(
-                          padding: const EdgeInsets.all(StitchSpace.lg),
-                          child: ConstrainedBox(
-                            constraints: const BoxConstraints(
-                              maxWidth: StitchSpace.authFormWidth,
-                            ),
-                            child: ErrorState(
-                              title: 'Could not load settings',
-                              message: state.message,
-                              actionLabel: 'Try again',
-                              onRetry: () => context
-                                  .read<SettingsCubit>()
-                                  .loadUserProfile(),
-                            ),
+                      return ListView(
+                        padding: const EdgeInsets.all(StitchSpace.lg),
+                        children: [
+                          ErrorState(
+                            title: 'Could not load settings',
+                            message: state.message,
+                            actionLabel: 'Try again',
+                            onRetry: context
+                                .read<SettingsCubit>()
+                                .loadUserProfile,
                           ),
-                        ),
+                          const SizedBox(height: StitchSpace.lg),
+                          _buildSessionActions(context),
+                        ],
                       );
                     }
 
@@ -396,6 +459,8 @@ class _SettingsScreenState extends State<SettingsScreen> {
                             ),
                           ),
                         ),
+                        const SizedBox(height: StitchSpace.lg),
+                        _buildSessionActions(context),
                       ],
                     );
                   },

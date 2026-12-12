@@ -14,12 +14,10 @@ class ProfileScreen extends StatefulWidget {
     super.key,
     this.onEditProfile,
     this.onOpenRecurringRides,
-    this.onLoggedOut,
   });
 
   final VoidCallback? onEditProfile;
   final VoidCallback? onOpenRecurringRides;
-  final VoidCallback? onLoggedOut;
 
   @override
   State<ProfileScreen> createState() => _ProfileScreenState();
@@ -35,6 +33,15 @@ class _ProfileScreenState extends State<ProfileScreen> {
     }
   }
 
+  void _openSettings() {
+    final onEditProfile = widget.onEditProfile;
+    if (onEditProfile != null) {
+      onEditProfile();
+    } else {
+      context.push(AppShellRoutes.settings);
+    }
+  }
+
   ThemeCubit? _maybeThemeCubit(BuildContext context) {
     try {
       return context.read<ThemeCubit>();
@@ -43,236 +50,162 @@ class _ProfileScreenState extends State<ProfileScreen> {
     }
   }
 
-  Future<void> _confirmLogoutAll(BuildContext context) async {
-    final cubit = context.read<SettingsCubit>();
-    final palette = StitchPalette.of(context);
-    final confirmed = await showDialog<bool>(
-      context: context,
-      builder: (dialogContext) => AlertDialog(
-        backgroundColor: palette[StitchColor.surfaceContainerLowest],
-        title: Text(
-          'Log out of all devices?',
-          style: StitchText.titleLg.copyWith(
-            color: palette[StitchColor.onSurface],
-          ),
-        ),
-        content: Text(
-          'This ends your session on every phone or tablet where you are signed in.',
-          style: StitchText.bodyMd.copyWith(
-            color: palette[StitchColor.onSurfaceVariant],
-          ),
-        ),
-        actions: [
-          TextButton(
-            onPressed: () => Navigator.of(dialogContext).pop(false),
-            child: const Text('Cancel'),
-          ),
-          FilledButton(
-            style: FilledButton.styleFrom(
-              backgroundColor: palette[StitchColor.error],
-              foregroundColor: palette[StitchColor.onError],
-            ),
-            onPressed: () => Navigator.of(dialogContext).pop(true),
-            child: const Text('Log out all'),
-          ),
-        ],
-      ),
-    );
-    if (confirmed == true) {
-      await cubit.logoutAll();
-    }
-  }
-
   @override
   Widget build(BuildContext context) {
     final palette = StitchPalette.of(context);
     final themeCubit = _maybeThemeCubit(context);
 
-    return BlocListener<SettingsCubit, SettingsState>(
-      listener: (context, state) {
-        if (state is SettingsLoggedOut) {
-          if (widget.onLoggedOut != null) {
-            widget.onLoggedOut!();
-          } else {
-            context.go('/sign-in');
-          }
-        }
-      },
-      child: Scaffold(
-        backgroundColor: palette[StitchColor.background],
-        body: SafeArea(
-          bottom: false,
-          child: Column(
-            crossAxisAlignment: CrossAxisAlignment.stretch,
-            children: [
-              Padding(
-                padding: const EdgeInsets.fromLTRB(
-                  StitchSpace.lg,
-                  StitchSpace.lg,
-                  StitchSpace.lg,
-                  StitchSpace.md,
-                ),
-                child: Row(
-                  children: [
-                    Expanded(
-                      child: Text(
-                        'Profile',
-                        style: StitchText.headlineLg.copyWith(
-                          color: palette[StitchColor.onSurface],
-                        ),
-                      ),
-                    ),
-                    TextButton(
-                      style: TextButton.styleFrom(
-                        minimumSize: const Size(
-                          StitchSpace.touchTarget,
-                          StitchSpace.touchTarget,
-                        ),
-                        foregroundColor: palette[StitchColor.primary],
-                        textStyle: StitchText.labelLg,
-                      ),
-                      onPressed: () {
-                        if (widget.onEditProfile != null) {
-                          widget.onEditProfile!();
-                        } else {
-                          context.push(AppShellRoutes.settings);
-                        }
-                      },
-                      child: const Text('Edit profile'),
-                    ),
-                    const NotificationBellButton(),
-                  ],
-                ),
+    return Scaffold(
+      backgroundColor: palette[StitchColor.background],
+      body: SafeArea(
+        bottom: false,
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            Padding(
+              padding: const EdgeInsets.fromLTRB(
+                StitchSpace.lg,
+                StitchSpace.lg,
+                StitchSpace.lg,
+                StitchSpace.md,
               ),
-              Expanded(
-                child: BlocBuilder<SettingsCubit, SettingsState>(
-                  builder: (context, state) {
-                    if (state is SettingsLoading) {
-                      return const _ProfileSkeleton();
-                    }
-                    if (state is SettingsError) {
-                      return Center(
-                        child: Padding(
-                          padding: const EdgeInsets.all(StitchSpace.lg),
-                          child: ConstrainedBox(
-                            constraints: const BoxConstraints(
-                              maxWidth: StitchSpace.authFormWidth,
-                            ),
-                            child: ErrorState(
-                              title: 'Could not load profile',
-                              message: state.message,
-                              actionLabel: 'Try again',
-                              onRetry: () => context
-                                  .read<SettingsCubit>()
-                                  .loadUserProfile(),
-                            ),
+              child: Row(
+                children: [
+                  Expanded(
+                    child: Text(
+                      'Profile',
+                      style: StitchText.headlineLg.copyWith(
+                        color: palette[StitchColor.onSurface],
+                      ),
+                    ),
+                  ),
+                  TextButton(
+                    style: TextButton.styleFrom(
+                      minimumSize: const Size(
+                        StitchSpace.touchTarget,
+                        StitchSpace.touchTarget,
+                      ),
+                      foregroundColor: palette[StitchColor.primary],
+                      textStyle: StitchText.labelLg,
+                    ),
+                    onPressed: _openSettings,
+                    child: const Text('Edit profile'),
+                  ),
+                  const NotificationBellButton(),
+                ],
+              ),
+            ),
+            Expanded(
+              child: BlocBuilder<SettingsCubit, SettingsState>(
+                builder: (context, state) {
+                  if (state is SettingsLoading) {
+                    return const _ProfileSkeleton();
+                  }
+                  if (state is SettingsError) {
+                    return Center(
+                      child: Padding(
+                        padding: const EdgeInsets.all(StitchSpace.lg),
+                        child: ConstrainedBox(
+                          constraints: const BoxConstraints(
+                            maxWidth: StitchSpace.authFormWidth,
+                          ),
+                          child: ErrorState(
+                            title: 'Could not load profile',
+                            message: state.message,
+                            actionLabel: 'Try again',
+                            onRetry: () =>
+                                context.read<SettingsCubit>().loadUserProfile(),
                           ),
                         ),
-                      );
-                    }
-                    if (state is SettingsLoaded) {
-                      return RefreshIndicator(
-                        onRefresh: () =>
-                            context.read<SettingsCubit>().loadUserProfile(),
-                        child: ListView(
-                          padding: const EdgeInsets.fromLTRB(
-                            StitchSpace.lg,
-                            StitchSpace.xs,
-                            StitchSpace.lg,
-                            StitchSpace.xl,
-                          ),
-                          children: [
-                            _IdentityCard(user: state.user),
-                            const SizedBox(height: StitchSpace.lg),
-                            _SectionLabel(label: 'Commute & Saved places'),
-                            const SizedBox(height: StitchSpace.sm),
-                            _GroupedCard(
-                              children: [
-                                _ActionRow(
-                                  icon: Icons.repeat_rounded,
-                                  iconColor: palette[StitchColor.primary],
-                                  title: 'Recurring rides',
-                                  subtitle: 'Manage scheduled carpool repeats',
-                                  onTap: () {
-                                    if (widget.onOpenRecurringRides != null) {
-                                      widget.onOpenRecurringRides!();
-                                    } else {
-                                      context.push(
-                                        AppShellRoutes.subscriptions,
-                                      );
-                                    }
-                                  },
-                                ),
-                                if (state.savedPlaces.isEmpty)
-                                  Padding(
-                                    padding: const EdgeInsets.all(
-                                      StitchSpace.lg,
-                                    ),
-                                    child: Text(
-                                      'No saved places yet.',
-                                      style: StitchText.bodyMd.copyWith(
-                                        color:
-                                            palette[StitchColor
-                                                .onSurfaceVariant],
-                                      ),
-                                    ),
-                                  )
-                                else
-                                  for (final place in state.savedPlaces)
-                                    _ActionRow(
-                                      icon:
-                                          place.label.toLowerCase().contains(
-                                            'campus',
-                                          )
-                                          ? Icons.school_rounded
-                                          : Icons.location_on_rounded,
-                                      iconColor:
-                                          place.label.toLowerCase().contains(
-                                            'campus',
-                                          )
-                                          ? palette[StitchColor.success]
-                                          : palette[StitchColor.primary],
-                                      title: place.label,
-                                      subtitle: place.address,
-                                    ),
-                              ],
-                            ),
-                            const SizedBox(height: StitchSpace.lg),
-                            _SectionLabel(label: 'Preferences'),
-                            const SizedBox(height: StitchSpace.sm),
-                            _GroupedCard(
-                              children: [_DarkThemeRow(themeCubit: themeCubit)],
-                            ),
-                            const SizedBox(height: StitchSpace.lg),
-                            AppButton(
-                              label: 'Log out',
-                              secondary: true,
-                              onPressed: () =>
-                                  context.read<SettingsCubit>().logout(),
-                            ),
-                            const SizedBox(height: StitchSpace.sm),
-                            TextButton(
-                              style: TextButton.styleFrom(
-                                minimumSize: const Size(
-                                  double.infinity,
-                                  StitchSpace.touchTarget,
-                                ),
-                                foregroundColor: palette[StitchColor.error],
-                                textStyle: StitchText.labelLg,
+                      ),
+                    );
+                  }
+                  if (state is SettingsLoaded) {
+                    return RefreshIndicator(
+                      onRefresh: () =>
+                          context.read<SettingsCubit>().loadUserProfile(),
+                      child: ListView(
+                        padding: const EdgeInsets.fromLTRB(
+                          StitchSpace.lg,
+                          StitchSpace.xs,
+                          StitchSpace.lg,
+                          StitchSpace.xl,
+                        ),
+                        children: [
+                          _IdentityCard(user: state.user),
+                          const SizedBox(height: StitchSpace.lg),
+                          _SectionLabel(label: 'Commute & Saved places'),
+                          const SizedBox(height: StitchSpace.sm),
+                          _GroupedCard(
+                            children: [
+                              _ActionRow(
+                                icon: Icons.repeat_rounded,
+                                iconColor: palette[StitchColor.primary],
+                                title: 'Recurring rides',
+                                subtitle: 'Manage scheduled carpool repeats',
+                                onTap: () {
+                                  if (widget.onOpenRecurringRides != null) {
+                                    widget.onOpenRecurringRides!();
+                                  } else {
+                                    context.push(AppShellRoutes.subscriptions);
+                                  }
+                                },
                               ),
-                              onPressed: () => _confirmLogoutAll(context),
-                              child: const Text('Log out of all devices'),
-                            ),
-                          ],
-                        ),
-                      );
-                    }
-                    return const SizedBox.shrink();
-                  },
-                ),
+                              if (state.savedPlaces.isEmpty)
+                                Padding(
+                                  padding: const EdgeInsets.all(StitchSpace.lg),
+                                  child: Text(
+                                    'No saved places yet.',
+                                    style: StitchText.bodyMd.copyWith(
+                                      color:
+                                          palette[StitchColor.onSurfaceVariant],
+                                    ),
+                                  ),
+                                )
+                              else
+                                for (final place in state.savedPlaces)
+                                  _ActionRow(
+                                    icon:
+                                        place.label.toLowerCase().contains(
+                                          'campus',
+                                        )
+                                        ? Icons.school_rounded
+                                        : Icons.location_on_rounded,
+                                    iconColor:
+                                        place.label.toLowerCase().contains(
+                                          'campus',
+                                        )
+                                        ? palette[StitchColor.success]
+                                        : palette[StitchColor.primary],
+                                    title: place.label,
+                                    subtitle: place.address,
+                                  ),
+                            ],
+                          ),
+                          const SizedBox(height: StitchSpace.lg),
+                          _SectionLabel(label: 'Preferences & Account'),
+                          const SizedBox(height: StitchSpace.sm),
+                          _GroupedCard(
+                            children: [
+                              _DarkThemeRow(themeCubit: themeCubit),
+                              _ActionRow(
+                                icon: Icons.settings_outlined,
+                                iconColor: palette[StitchColor.primary],
+                                title: 'Account settings',
+                                subtitle: '',
+                                onTap: _openSettings,
+                              ),
+                            ],
+                          ),
+                        ],
+                      ),
+                    );
+                  }
+                  return const SizedBox.shrink();
+                },
               ),
-            ],
-          ),
+            ),
+          ],
         ),
       ),
     );

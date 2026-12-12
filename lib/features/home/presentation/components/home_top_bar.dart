@@ -7,17 +7,38 @@ import 'package:mride/shared/widgets/stitch_components.dart';
 
 enum HomeMode { request, offer }
 
-/// Floating Request | Offer control with the notification bell.
+/// Floating Home controls above the map and ride sheets.
 class HomeTopBar extends StatelessWidget {
   const HomeTopBar({super.key});
 
   @override
   Widget build(BuildContext context) {
     final palette = StitchPalette.of(context);
+    final openMenu = AppMenuScope.maybeOpenMenuOf(context);
     return Padding(
       padding: const EdgeInsets.symmetric(horizontal: StitchSpace.lg),
       child: Row(
         children: [
+          if (openMenu != null) ...[
+            Material(
+              color: palette[StitchColor.surfaceContainerLowest],
+              elevation: 2,
+              borderRadius: StitchRadius.md,
+              child: SizedBox.square(
+                dimension: StitchSpace.touchTarget,
+                child: IconButton(
+                  tooltip: 'Open navigation menu',
+                  onPressed: openMenu,
+                  icon: Icon(
+                    Icons.menu_rounded,
+                    size: StitchSpace.navIcon,
+                    color: palette[StitchColor.onSurface],
+                  ),
+                ),
+              ),
+            ),
+            const SizedBox(width: StitchSpace.sm),
+          ],
           Expanded(
             child: DecoratedBox(
               decoration: BoxDecoration(
@@ -34,8 +55,7 @@ class HomeTopBar extends StatelessWidget {
               ),
               child: BlocBuilder<ToggleCubit, ToggleState>(
                 builder: (context, state) {
-                  final mode =
-                      state is ToggleOffer || state is ToggleOfferClosing
+                  final mode = state is ToggleOffer
                       ? HomeMode.offer
                       : HomeMode.request;
                   return AppSegmentedControl<HomeMode>(
