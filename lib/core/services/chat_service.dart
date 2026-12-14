@@ -47,16 +47,11 @@ class ChatService {
   }
 
   Future<int> getUnreadCount() async {
-    try {
-      final response = await _client.get('/chat/unread-count');
-
-      if (response.statusCode == 200) {
-        return response.data['data']['unread_count'] ?? 0;
-      }
-      return 0;
-    } catch (e) {
-      return 0;
-    }
+    final response = await _client.get<Map<String, dynamic>>(
+      '/chat/unread-count',
+    );
+    final data = response.data!['data'] as Map<String, dynamic>;
+    return data['unread_count'] as int;
   }
 
   Future<List<int>> getRidesWithChats() async {

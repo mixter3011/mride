@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_bloc/flutter_bloc.dart';
 import 'package:go_router/go_router.dart';
+import 'package:mride/shared/navigation/chat_badge_cubit.dart';
 import 'package:mride/shared/navigation/notification_badge_cubit.dart';
 import 'package:mride/shared/themes/shad_theme.dart';
 import 'package:mride/shared/widgets/stitch_components.dart';
@@ -37,26 +38,57 @@ class AppShell extends StatefulWidget {
     required this.location,
     required this.child,
     required this.badgeCubit,
+    this.routeObserver,
     this.onTabSelected,
   });
 
   final String location;
   final Widget child;
   final NotificationBadgeCubit badgeCubit;
+  final RouteObserver<ModalRoute<dynamic>>? routeObserver;
   final ValueChanged<AppTab>? onTabSelected;
 
   @override
   State<AppShell> createState() => _AppShellState();
 }
 
-class _AppShellState extends State<AppShell> {
+class _AppShellState extends State<AppShell>
+    with RouteAware, WidgetsBindingObserver {
   final _scaffoldKey = GlobalKey<ScaffoldState>();
 
   @override
   void initState() {
     super.initState();
+    WidgetsBinding.instance.addObserver(this);
     widget.badgeCubit.refresh();
+    _refreshChatBadge();
   }
+
+  @override
+  void didChangeDependencies() {
+    super.didChangeDependencies();
+    final route = ModalRoute.of(context);
+    if (route != null) {
+      widget.routeObserver?.subscribe(this, route);
+    }
+  }
+
+  @override
+  void didPopNext() => _refreshChatBadge();
+
+  @override
+  void didChangeAppLifecycleState(AppLifecycleState state) {
+    if (state == AppLifecycleState.resumed) _refreshChatBadge();
+  }
+
+  @override
+  void dispose() {
+    widget.routeObserver?.unsubscribe(this);
+    WidgetsBinding.instance.removeObserver(this);
+    super.dispose();
+  }
+
+  void _refreshChatBadge() => context.read<ChatBadgeCubit?>()?.refresh();
 
   void _handleTabSelected(AppTab tab) {
     if (widget.onTabSelected != null) {
@@ -68,6 +100,7 @@ class _AppShellState extends State<AppShell> {
       context.go(target);
     }
     widget.badgeCubit.refresh();
+    _refreshChatBadge();
   }
 
   void _openMenu() => _scaffoldKey.currentState?.openDrawer();
@@ -95,9 +128,12 @@ class _AppShellState extends State<AppShell> {
         ),
         drawerEnableOpenDragGesture: false,
         body: AppMenuScope(openMenu: _openMenu, child: widget.child),
-        bottomNavigationBar: AppBottomNav(
-          selected: selectedTab,
-          onSelected: _handleTabSelected,
+        bottomNavigationBar: Builder(
+          builder: (context) => AppBottomNav(
+            selected: selectedTab,
+            unreadChats: context.watch<ChatBadgeCubit?>()?.state ?? 0,
+            onSelected: _handleTabSelected,
+          ),
         ),
       ),
     );

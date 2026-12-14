@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_bloc/flutter_bloc.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:mride/core/services/chat_service.dart';
 import 'package:mride/core/services/location.dart';
 import 'package:mride/core/services/ride.dart';
 import 'package:mride/core/services/route_polyline_cache.dart';
@@ -16,6 +17,7 @@ import 'package:mride/features/notifications/domain/repositories/notification_re
 import 'package:mride/features/rides/presentation/components/ride_offer_form.dart';
 import 'package:mride/injection.dart';
 import 'package:mride/shared/navigation/app_shell.dart';
+import 'package:mride/shared/navigation/chat_badge_cubit.dart';
 import 'package:mride/shared/navigation/deep_link_resolver.dart';
 import 'package:mride/shared/navigation/notification_badge_cubit.dart';
 import 'package:mride/shared/router/app_router.dart';
@@ -58,6 +60,39 @@ class _UnavailableUserRepository implements UserRepository {
 
   @override
   Future<void> logout() async {}
+}
+
+class _FakeChatService extends ChatService {
+  int unread = 7;
+  bool offline = false;
+
+  @override
+  Future<int> getUnreadCount() async {
+    if (offline) throw Exception('Offline');
+    return unread;
+  }
+}
+
+class _FakeRecurringChats extends SubscriptionService {
+  int unread = 3;
+
+  @override
+  Future<List<SubscriptionChatRoomInfo>> getSubscriptionChats() async => [
+    SubscriptionChatRoomInfo(
+      subscriptionId: 1,
+      otherUserId: 2,
+      otherUserName: 'Test driver',
+      lastMessage: '',
+      lastMessageTime: DateTime.utc(2026, 12, 14),
+      lastMessageRead: unread == 0,
+      unreadCount: unread,
+      title: 'Campus commute',
+      fromLocation: 'Pickup',
+      toLocation: 'Campus',
+      departureTime: '08:00',
+      isDriver: false,
+    ),
+  ];
 }
 
 Widget _buildTestApp({
@@ -179,19 +214,19 @@ void main() {
       expect(find.text('3'), findsOneWidget);
       expect(repo.unreadCountCalls, greaterThanOrEqualTo(1));
 
-      await tester.tap(find.text('My Rides'));
+      await tester.tap(find.byKey(const ValueKey('nav_rides')));
       await tester.pumpAndSettle();
       expect(find.text('My Rides Body'), findsOneWidget);
 
-      await tester.tap(find.text('Chats'));
+      await tester.tap(find.byKey(const ValueKey('nav_chats')));
       await tester.pumpAndSettle();
       expect(find.text('Chats Body'), findsOneWidget);
 
-      await tester.tap(find.text('Profile'));
+      await tester.tap(find.byKey(const ValueKey('nav_profile')));
       await tester.pumpAndSettle();
       expect(find.text('Profile Body'), findsOneWidget);
 
-      await tester.tap(find.text('Home'));
+      await tester.tap(find.byKey(const ValueKey('nav_home')));
       await tester.pumpAndSettle();
       expect(find.text('Home Body'), findsOneWidget);
 
@@ -223,9 +258,9 @@ void main() {
       await tester.pumpAndSettle();
 
       expect(find.text('99+'), findsOneWidget);
-      expect(find.text('Home'), findsOneWidget);
-      expect(find.text('My Rides'), findsOneWidget);
-      expect(find.text('Chats'), findsOneWidget);
+      expect(find.bySemanticsLabel('Home'), findsOneWidget);
+      expect(find.bySemanticsLabel('My Rides'), findsOneWidget);
+      expect(find.bySemanticsLabel('Chats'), findsOneWidget);
       expect(find.text('Profile'), findsOneWidget);
       expect(
         find.bySemanticsLabel('Notifications, 120 unread'),
@@ -286,7 +321,7 @@ void main() {
         if (otherDestinations.containsKey(entry.key)) {
           router.pop();
         } else {
-          await tester.tap(find.text('Home'));
+          await tester.tap(find.byKey(const ValueKey('nav_home')));
         }
         await tester.pumpAndSettle();
       }
@@ -301,6 +336,82 @@ void main() {
       expect(menu, findsNothing);
       expect(openMenu, findsOneWidget);
     });
+
+    testWidgets(
+      'slides selection and refreshes the chat badge after a thread',
+      (tester) async {
+        final badgeCubit = NotificationBadgeCubit(
+          _FakeNotificationRepository(),
+        );
+        addTearDown(badgeCubit.close);
+        final chats = _FakeChatService();
+        final recurring = _FakeRecurringChats();
+        final router = AppRouter.createRouter(
+          initialLocation: AppRouter.home,
+          badgeCubit: badgeCubit,
+          createChatBadge: () => ChatBadgeCubit(chats, recurring),
+          shellOverrides: {
+            AppRouter.home: (_, _) => const SizedBox(),
+            AppRouter.chats: (_, _) => const SizedBox(),
+          },
+          topLevelOverrides: {
+            '/chat/:rideId': (_, _) =>
+                const Scaffold(body: Text('Test thread')),
+          },
+        );
+        addTearDown(router.dispose);
+        final semantics = tester.ensureSemantics();
+        await tester.pumpWidget(_buildTestApp(routerConfig: router));
+        await tester.pumpAndSettle();
+
+        final chatTab = find.byKey(const ValueKey('nav_chats'));
+        final indicator = find.descendant(
+          of: find.byKey(const ValueKey('nav_selected_indicator')),
+          matching: find.byType(FractionallySizedBox),
+        );
+        expect(find.text('Home'), findsOneWidget);
+        expect(find.text('Chats'), findsNothing);
+        expect(find.text('10'), findsOneWidget);
+        expect(
+          find.bySemanticsLabel('Chats, 10 unread messages'),
+          findsOneWidget,
+        );
+        expect(find.byIcon(Icons.chat_bubble_outline_rounded), findsOneWidget);
+
+        final before = tester.getCenter(indicator).dx;
+        await tester.tap(chatTab);
+        await tester.pump();
+        await tester.pump(const Duration(milliseconds: 100));
+        final during = tester.getCenter(indicator).dx;
+        final destination = tester.getCenter(chatTab).dx;
+        expect(during, greaterThan(before));
+        expect(during, lessThan(destination));
+        await tester.pumpAndSettle();
+        expect(tester.getCenter(indicator).dx, closeTo(destination, 0.01));
+        expect(find.byIcon(Icons.chat_bubble_rounded), findsOneWidget);
+        expect(find.text('Chats'), findsOneWidget);
+        expect(find.text('Home'), findsNothing);
+
+        router.push('/chat/42');
+        await tester.pumpAndSettle();
+        expect(find.text('Test thread'), findsOneWidget);
+        chats.unread = 0;
+        router.pop();
+        await tester.pumpAndSettle();
+        expect(
+          find.bySemanticsLabel('Chats, 3 unread messages'),
+          findsOneWidget,
+        );
+
+        chats.offline = true;
+        recurring.unread = 0;
+        await tester.tap(find.byKey(const ValueKey('nav_home')));
+        await tester.pumpAndSettle();
+        expect(find.bySemanticsLabel('Chats'), findsOneWidget);
+        expect(find.text('3'), findsNothing);
+        semantics.dispose();
+      },
+    );
 
     testWidgets('opens deep-link ride stub and routes to My Rides', (
       tester,

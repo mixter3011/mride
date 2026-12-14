@@ -5,6 +5,52 @@ import 'package:mride/shared/widgets/stitch_components.dart';
 import 'package:shadcn_ui/shadcn_ui.dart';
 
 void main() {
+  testWidgets('floating navigation fits a narrow device and its safe area', (
+    tester,
+  ) async {
+    await tester.binding.setSurfaceSize(const Size(320, 640));
+    addTearDown(() => tester.binding.setSurfaceSize(null));
+    await tester.pumpWidget(
+      ShadApp(
+        theme: lightShadTheme,
+        darkTheme: darkShadTheme,
+        themeMode: ThemeMode.dark,
+        home: Builder(
+          builder: (context) => MediaQuery(
+            data: MediaQuery.of(context).copyWith(
+              padding: const EdgeInsets.only(bottom: 24),
+              textScaler: TextScaler.linear(2),
+            ),
+            child: Scaffold(
+              bottomNavigationBar: AppBottomNav(
+                selected: AppTab.rides,
+                unreadChats: 120,
+                onSelected: (_) {},
+              ),
+            ),
+          ),
+        ),
+      ),
+    );
+    await tester.pumpAndSettle();
+    final pill = find
+        .descendant(
+          of: find.byType(AppBottomNav),
+          matching: find.byType(Material),
+        )
+        .first;
+    expect(tester.getBottomLeft(pill).dy, lessThanOrEqualTo(616));
+    for (final tab in AppTab.values) {
+      final area = tester.getSize(find.byKey(ValueKey('nav_${tab.name}')));
+      expect(area.width, greaterThanOrEqualTo(StitchSpace.touchTarget));
+      expect(area.height, greaterThanOrEqualTo(StitchSpace.touchTarget));
+    }
+    expect(find.text('99+'), findsOneWidget);
+    expect(find.bySemanticsLabel('Chats, 120 unread messages'), findsOneWidget);
+    expect(find.text('My Rides'), findsOneWidget);
+    expect(tester.takeException(), isNull);
+  });
+
   for (final mode in [ThemeMode.light, ThemeMode.dark]) {
     testWidgets('Stitch components render and act in ${mode.name}', (
       tester,
@@ -100,7 +146,7 @@ void main() {
       await tester.tap(find.text('Joined'));
       await tester.tap(find.text('Offer a ride'));
       await tester.tap(find.text('Try again'));
-      await tester.tap(find.text('My Rides'));
+      await tester.tap(find.byKey(const ValueKey('nav_rides')));
       expect(filter, 'Joined');
       expect(actionCount, 2);
       expect(selected, AppTab.rides);

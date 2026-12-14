@@ -96,6 +96,7 @@ abstract final class StitchSpace {
   static const double authFormWidth = 390;
   static const double icon = 20;
   static const double navIcon = 22;
+  static const double navigationMaxWidth = 480;
   static const double divider = 1;
   static const double badgeDot = 8;
 }
@@ -112,6 +113,7 @@ abstract final class StitchMotion {
   static const stateChange = Duration(milliseconds: 100);
   static const toggleSlide = Duration(milliseconds: 180);
   static const sheetSnap = Duration(milliseconds: 280);
+  static const navigationSlide = Duration(milliseconds: 280);
   static const confirmationReveal = Duration(milliseconds: 320);
   static const stateCurve = Cubic(0, 0, 0.58, 1);
   static const slideCurve = Cubic(0.2, 0, 0, 1);

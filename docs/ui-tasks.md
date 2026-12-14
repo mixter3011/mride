@@ -53,7 +53,7 @@ The user adds tasks at the bottom of the table. The agent updates statuses and t
 | F27 | Profile photo upload (replaces F05): tap the avatar on Profile -> bottom sheet (Take photo, Choose from library, Remove) with `image_picker` only (maxWidth 1024, imageQuality 85, no cropper); presigned upload per the contract with progress, size/type errors and retry; refresh `AppAvatar` everywhere; same flow in the signup photo step | [ ] | T07 (done) | Upload, replace and remove work against the backend; null avatar shows initials |
 | F28 | Keyboard behaviour: tap anywhere outside a field dismisses the keyboard (global handler in the app builder, not stealing taps from buttons), scrollables use drag-to-dismiss, numeric fields (price per seat) get a Done action or toolbar | [x] | - | Widget tests pass for outside taps, preserved button taps, scroll drags and price Done on iOS and Android variants |
 | F29 | Car markers like Uber: a top-down car silhouette drawn in code (Canvas to a BitmapDescriptor at the device pixel ratio, dark body, white outline and soft shadow), `flat: true`, centered anchor, rotated by `heading_deg`, selected state (larger and primary ring), no avatar or person icon. Pickup/destination pins stay distinct | [x] | - | Bitmap, heading, selection and caching tests pass. Native map rendering awaits iOS and Android device verification |
-| F30 | Bottom navigation redesign, in-house and token-driven: floating pill bar with a sliding selected indicator (about 280 ms), filled/outlined icon swap, label on the selected item, badges (unread chats), haptic selection, safe-area aware, light and dark. No new package | [ ] | - | Same keys (`nav_home` and so on); widget tests for selection and badge; accessibility labels |
+| F30 | Bottom navigation redesign, in-house and token-driven: floating pill bar with a sliding selected indicator (about 280 ms), filled/outlined icon swap, label on the selected item, badges (unread chats), haptic selection, safe-area aware, light and dark. No new package | [x] | - | Stable `nav_*` keys. Selection, unread badge, accessibility labels and narrow-device layout tested |
 | F31 | Feedback components with shadcn: central `AppFeedback` helper using `ShadToaster` toasts for success, error and info (replace every SnackBar), `ShadDialog` for confirmations (leave ride, cancel ride, delete account), `ShadAlert` for inline errors; keep Stitch parity | [ ] | - | No SnackBar remains (static test); confirmations use the shared dialog |
 | F21 | (amend) Ride detail shows the driver's phone with a Call button (via `url_launcher`) for joined passengers, and passengers' phones for the driver; hide the control when `phone` is null | [ ] | T29 | Phone appears only for participants |
 
@@ -91,6 +91,12 @@ Live trip tracking · Google photo import · Google login.
 
 
 ## Handoff notes (newest first; one entry per session)
+
+### 2026-12-14 — F30 — floating tab bar
+
+- The in-house pill uses Stitch tokens, a 280 ms selected indicator, reduced-motion support, filled and outlined icons, haptic selection and accessible tab labels. The Chats badge adds unread messages from `GET /chat/unread-count` and the recurring chat list. It refreshes on shell entry, tab taps, app resume and return from a thread.
+- All 88 Flutter tests passed. Navigation tests checked the animation, selected label, badge count and thread return. The dark-theme layout test covered a 320dp screen, doubled text size and the bottom safe area. Analysis reported the 10 existing info findings outside the changed files.
+- Device check in light and dark. Switch the four tabs, check the pill clears the bottom gesture area and feel selection feedback. Open an unread ride or recurring chat and return to verify its count updates. Enable reduced motion and switch tabs again.
 
 ### 2026-12-14 — F29 — car markers
 

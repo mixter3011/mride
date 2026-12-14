@@ -2,9 +2,11 @@ import 'package:flutter/foundation.dart' show kDebugMode;
 import 'package:flutter/material.dart';
 import 'package:flutter_bloc/flutter_bloc.dart';
 import 'package:go_router/go_router.dart';
+import 'package:mride/core/services/chat_service.dart';
 import 'package:mride/core/services/location.dart';
 import 'package:mride/core/services/ride.dart';
 import 'package:mride/core/services/route_polyline_cache.dart';
+import 'package:mride/core/services/subscription.dart';
 import 'package:mride/features/auth/auth_routes.dart';
 import 'package:mride/features/chat/chat_route.dart';
 import 'package:mride/features/history/history_routes.dart';
@@ -21,6 +23,7 @@ import 'package:mride/features/splash/presentation/splash_screen.dart';
 import 'package:mride/features/subscriptions/subscription_route.dart';
 import 'package:mride/injection.dart';
 import 'package:mride/shared/navigation/app_shell.dart';
+import 'package:mride/shared/navigation/chat_badge_cubit.dart';
 import 'package:mride/shared/navigation/deep_link_resolver.dart';
 import 'package:mride/shared/navigation/notification_badge_cubit.dart';
 import 'package:mride/shared/themes/shad_theme.dart';
@@ -37,11 +40,15 @@ class AppRouter {
   static const String subscriptions = AppShellRoutes.subscriptions;
   static const String locationSearch = '/location-search';
 
-  static final GoRouter router = createRouter();
+  static final GoRouter router = createRouter(
+    createChatBadge: () =>
+        ChatBadgeCubit(getIt<ChatService>(), getIt<SubscriptionService>()),
+  );
 
   static GoRouter createRouter({
     String initialLocation = splash,
     NotificationBadgeCubit? badgeCubit,
+    ChatBadgeCubit Function()? createChatBadge,
     WidgetBuilder? splashBuilder,
     Map<String, GoRouterWidgetBuilder>? shellOverrides,
     Map<String, GoRouterWidgetBuilder>? topLevelOverrides,
@@ -57,6 +64,7 @@ class AppRouter {
         .toList(growable: false);
     final profileRoute = settingsRoutes.firstWhere((r) => r.path == profile);
     final settingsRoute = settingsRoutes.firstWhere((r) => r.path == settings);
+    final shellObserver = RouteObserver<ModalRoute<dynamic>>();
 
     GoRoute tabRoute({
       required String path,
@@ -90,6 +98,7 @@ class AppRouter {
 
     return GoRouter(
       initialLocation: initialLocation,
+      observers: [shellObserver],
       debugLogDiagnostics: kDebugMode,
       routes: [
         GoRoute(
@@ -105,11 +114,16 @@ class AppRouter {
         ),
         ...authRoutes.map(pushedRoute),
         ShellRoute(
-          builder: (context, state, child) => AppShell(
-            location: state.uri.path,
-            badgeCubit: badgeCubit ?? getIt<NotificationBadgeCubit>(),
-            child: child,
-          ),
+          builder: (context, state, child) {
+            final shell = AppShell(
+              location: state.uri.path,
+              badgeCubit: badgeCubit ?? getIt<NotificationBadgeCubit>(),
+              routeObserver: shellObserver,
+              child: child,
+            );
+            if (createChatBadge == null) return shell;
+            return BlocProvider(create: (_) => createChatBadge(), child: shell);
+          },
           routes: [
             tabRoute(
               path: home,

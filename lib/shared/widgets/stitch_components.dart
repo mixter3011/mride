@@ -1,4 +1,7 @@
+import 'dart:async';
+
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 import 'package:shadcn_ui/shadcn_ui.dart';
 
 import '../themes/shad_theme.dart';
@@ -680,41 +683,94 @@ class AppBottomNav extends StatelessWidget {
     super.key,
     required this.selected,
     required this.onSelected,
+    this.unreadChats = 0,
   });
 
   final AppTab selected;
   final ValueChanged<AppTab> onSelected;
+  final int unreadChats;
 
   @override
   Widget build(BuildContext context) {
     final palette = StitchPalette.of(context);
+    final tabCount = AppTab.values.length;
+    final duration = StitchMotion.duration(
+      context,
+      StitchMotion.navigationSlide,
+    );
 
-    return Material(
-      color: palette.brightness == Brightness.light
-          ? palette[StitchColor.surfaceContainerLowest]
-          : palette[StitchColor.surfaceContainer],
-      child: DecoratedBox(
-        decoration: BoxDecoration(
-          border: Border(
-            top: BorderSide(
-              color: palette[StitchColor.outlineVariant].withValues(alpha: 0.6),
-            ),
+    return SafeArea(
+      top: false,
+      minimum: const EdgeInsets.symmetric(
+        horizontal: StitchSpace.md,
+        vertical: StitchSpace.sm,
+      ),
+      child: Center(
+        heightFactor: 1,
+        child: ConstrainedBox(
+          constraints: const BoxConstraints(
+            maxWidth: StitchSpace.navigationMaxWidth,
           ),
-        ),
-        child: SafeArea(
-          top: false,
-          minimum: const EdgeInsets.all(StitchSpace.xs),
-          child: Row(
-            children: [
-              for (final tab in AppTab.values)
-                Expanded(
-                  child: _NavItem(
-                    tab: tab,
-                    selected: tab == selected,
-                    onTap: () => onSelected(tab),
+          child: Material(
+            color: palette[StitchColor.surfaceContainerLowest],
+            elevation: StitchSpace.xs,
+            clipBehavior: Clip.antiAlias,
+            shape: StadiumBorder(
+              side: BorderSide(color: palette[StitchColor.outlineVariant]),
+            ),
+            child: Padding(
+              padding: const EdgeInsets.all(StitchSpace.xs),
+              child: Stack(
+                children: [
+                  Positioned.fill(
+                    child: AnimatedAlign(
+                      key: const ValueKey('nav_selected_indicator'),
+                      alignment: AlignmentDirectional(
+                        -1 + 2 * selected.index / (tabCount - 1),
+                        0,
+                      ),
+                      duration: duration,
+                      curve: StitchMotion.slideCurve,
+                      child: FractionallySizedBox(
+                        widthFactor: 1 / tabCount,
+                        heightFactor: 1,
+                        child: DecoratedBox(
+                          decoration: BoxDecoration(
+                            color: palette[StitchColor.secondaryContainer],
+                            borderRadius: StitchRadius.full,
+                          ),
+                        ),
+                      ),
+                    ),
                   ),
-                ),
-            ],
+                  Material(
+                    color: Colors.transparent,
+                    child: IntrinsicHeight(
+                      child: Row(
+                        crossAxisAlignment: CrossAxisAlignment.stretch,
+                        children: [
+                          for (final tab in AppTab.values)
+                            Expanded(
+                              child: _NavItem(
+                                key: ValueKey('nav_${tab.name}'),
+                                tab: tab,
+                                selected: tab == selected,
+                                unread: tab == AppTab.chats ? unreadChats : 0,
+                                onTap: () {
+                                  if (tab != selected) {
+                                    unawaited(HapticFeedback.selectionClick());
+                                  }
+                                  onSelected(tab);
+                                },
+                              ),
+                            ),
+                        ],
+                      ),
+                    ),
+                  ),
+                ],
+              ),
+            ),
           ),
         ),
       ),
@@ -724,13 +780,16 @@ class AppBottomNav extends StatelessWidget {
 
 class _NavItem extends StatelessWidget {
   const _NavItem({
+    super.key,
     required this.tab,
     required this.selected,
+    required this.unread,
     required this.onTap,
   });
 
   final AppTab tab;
   final bool selected;
+  final int unread;
   final VoidCallback onTap;
 
   @override
@@ -738,30 +797,88 @@ class _NavItem extends StatelessWidget {
     final palette = StitchPalette.of(context);
     final color =
         palette[selected ? StitchColor.primary : StitchColor.onSurfaceVariant];
+    final label = unread > 0
+        ? '${tab.label}, $unread unread message${unread == 1 ? '' : 's'}'
+        : tab.label;
+    final icon = Icon(
+      selected ? tab.selectedIcon : tab.icon,
+      size: StitchSpace.navIcon,
+      color: color,
+    );
 
     return Semantics(
       button: true,
       selected: selected,
+      label: label,
+      onTap: onTap,
+      excludeSemantics: true,
       child: InkWell(
+        borderRadius: StitchRadius.full,
         onTap: onTap,
         child: ConstrainedBox(
           constraints: const BoxConstraints(minHeight: StitchSpace.touchTarget),
-          child: Column(
-            mainAxisAlignment: MainAxisAlignment.center,
-            mainAxisSize: MainAxisSize.min,
-            children: [
-              Icon(
-                selected ? tab.selectedIcon : tab.icon,
-                size: StitchSpace.navIcon,
-                color: color,
-              ),
-              const SizedBox(height: StitchSpace.xs),
-              Text(
-                tab.label,
-                textAlign: TextAlign.center,
-                style: StitchText.labelMd.copyWith(color: color),
-              ),
-            ],
+          child: Padding(
+            padding: const EdgeInsets.symmetric(vertical: StitchSpace.xs),
+            child: Column(
+              mainAxisAlignment: MainAxisAlignment.center,
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                if (unread > 0)
+                  Stack(
+                    alignment: Alignment.center,
+                    clipBehavior: Clip.none,
+                    children: [
+                      icon,
+                      PositionedDirectional(
+                        top: -StitchSpace.xs,
+                        start: StitchSpace.lg,
+                        child: DecoratedBox(
+                          decoration: BoxDecoration(
+                            color: palette[StitchColor.error],
+                            borderRadius: StitchRadius.full,
+                          ),
+                          child: ConstrainedBox(
+                            constraints: const BoxConstraints(
+                              minWidth: StitchSpace.lg,
+                              minHeight: StitchSpace.lg,
+                            ),
+                            child: Padding(
+                              padding: const EdgeInsets.symmetric(
+                                horizontal: StitchSpace.xs,
+                              ),
+                              child: Center(
+                                child: Text(
+                                  unread > 99 ? '99+' : '$unread',
+                                  style: StitchText.caption.copyWith(
+                                    color: palette[StitchColor.onError],
+                                  ),
+                                ),
+                              ),
+                            ),
+                          ),
+                        ),
+                      ),
+                    ],
+                  )
+                else
+                  icon,
+                if (selected) ...[
+                  const SizedBox(height: StitchSpace.xs),
+                  Padding(
+                    padding: const EdgeInsets.symmetric(
+                      horizontal: StitchSpace.xs,
+                    ),
+                    child: Text(
+                      tab.label,
+                      maxLines: 2,
+                      overflow: TextOverflow.ellipsis,
+                      textAlign: TextAlign.center,
+                      style: StitchText.labelMd.copyWith(color: color),
+                    ),
+                  ),
+                ],
+              ],
+            ),
           ),
         ),
       ),
