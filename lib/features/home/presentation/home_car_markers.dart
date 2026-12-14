@@ -124,7 +124,9 @@ Set<Circle> buildIdlePulseCircles({
 /// Builds rotated car markers and non-rotated time-chip markers using cached
 /// vector-rendered bitmaps.
 class HomeCarMarkerRenderer {
-  final Map<String, BitmapDescriptor> _cache = {};
+  final _carIcons = <(double, Color?), Future<BitmapDescriptor>>{};
+  final _chipIcons =
+      <(String, Brightness, bool, bool, double), Future<BitmapDescriptor>>{};
 
   Future<Set<Marker>> buildMarkers({
     required List<CarMarkerSpec> specs,
@@ -133,13 +135,12 @@ class HomeCarMarkerRenderer {
     required ValueChanged<int> onRideTap,
   }) async {
     final markers = <Marker>{};
-    final dpr = pixelRatio.clamp(1.0, 3.0);
+    final dpr = pixelRatio.isFinite && pixelRatio > 0 ? pixelRatio : 1.0;
 
     for (final spec in specs) {
       final carIcon = await _carBitmap(
         palette: palette,
         isSelected: spec.isSelected,
-        isOwn: spec.isOwn,
         dpr: dpr,
       );
       final chipIcon = await _timeChipBitmap(
@@ -187,74 +188,107 @@ class HomeCarMarkerRenderer {
   Future<BitmapDescriptor> _carBitmap({
     required StitchPalette palette,
     required bool isSelected,
-    required bool isOwn,
     required double dpr,
-  }) async {
-    final key =
-        'car_${palette.brightness.name}_${isSelected}_${isOwn}_${dpr.toStringAsFixed(1)}';
-    final cached = _cache[key];
-    if (cached != null) return cached;
+  }) {
+    final ring = isSelected
+        ? (palette.brightness == Brightness.light
+              ? StitchColor.primary.light
+              : StitchColor.primary.dark)
+        : null;
+    return _carIcons.putIfAbsent((dpr, ring), () => _drawCar(dpr, ring));
+  }
 
-    const logicalSize = 40.0;
-    final px = (logicalSize * dpr).round();
+  Future<BitmapDescriptor> _drawCar(double dpr, Color? ring) {
+    final size = ring == null
+        ? StitchSpace.xxl + StitchSpace.xs
+        : StitchSpace.xxxl - StitchSpace.xs;
     final recorder = ui.PictureRecorder();
-    final canvas = Canvas(recorder);
-    canvas.scale(dpr);
+    final canvas = Canvas(recorder)..scale(dpr);
+    final center = size / 2;
+    canvas.translate(center, center);
 
-    final bgColor = isSelected
-        ? palette[StitchColor.primary]
-        : isOwn
-        ? palette[StitchColor.secondaryContainer]
-        : palette[StitchColor.surfaceContainerLowest];
-    final fgColor = isSelected
-        ? palette[StitchColor.onPrimary]
-        : isOwn
-        ? palette[StitchColor.onSecondaryContainer]
-        : palette[StitchColor.primary];
-    final borderColor = isSelected
-        ? palette[StitchColor.onPrimary]
-        : palette[StitchColor.primary];
+    if (ring != null) {
+      const ringInset = StitchSpace.xs / 2;
+      final radius = center - ringInset;
+      canvas.drawCircle(
+        Offset.zero,
+        radius,
+        Paint()..color = ring.withValues(alpha: 0.2),
+      );
+      canvas.drawCircle(
+        Offset.zero,
+        radius,
+        Paint()
+          ..color = ring
+          ..style = PaintingStyle.stroke
+          ..strokeWidth = 2 * StitchSpace.divider,
+      );
+      canvas.scale(1.1);
+    }
 
-    const center = Offset(logicalSize / 2, logicalSize / 2);
-    canvas.drawCircle(center, 17, Paint()..color = bgColor);
-    canvas.drawCircle(
-      center,
-      17,
+    // The bonnet points north. Google Maps rotates the finished bitmap.
+    final body = Path()
+      ..moveTo(-4.5, -13.5)
+      ..quadraticBezierTo(0, -15, 4.5, -13.5)
+      ..quadraticBezierTo(8.5, -12, 8.5, -7.5)
+      ..lineTo(9.5, -4)
+      ..lineTo(9.5, 6)
+      ..lineTo(8.5, 10)
+      ..quadraticBezierTo(8, 14, 4.5, 14)
+      ..lineTo(-4.5, 14)
+      ..quadraticBezierTo(-8, 14, -8.5, 10)
+      ..lineTo(-9.5, 6)
+      ..lineTo(-9.5, -4)
+      ..lineTo(-8.5, -7.5)
+      ..quadraticBezierTo(-8.5, -12, -4.5, -13.5)
+      ..close();
+
+    final bodyColor = StitchColor.onSurface.light;
+    final outline = StitchColor.surfaceContainerLowest.light;
+    canvas.drawPath(
+      body.shift(const Offset(0, 1.5)),
       Paint()
-        ..color = borderColor
+        ..color = bodyColor.withValues(alpha: 0.55)
+        ..maskFilter = const MaskFilter.blur(BlurStyle.normal, 1.5),
+    );
+    canvas.drawPath(body, Paint()..color = bodyColor);
+    canvas.drawPath(
+      body,
+      Paint()
+        ..color = outline
         ..style = PaintingStyle.stroke
-        ..strokeWidth = isSelected ? 2.5 : 1.5,
+        ..strokeWidth = 1.5 * StitchSpace.divider
+        ..strokeJoin = StrokeJoin.round,
     );
 
-    // Top-down car silhouette facing North (0 deg); Google Maps rotates it by headingDeg.
-    final bodyRect = RRect.fromRectAndRadius(
-      const Rect.fromLTWH(13.5, 10.0, 13.0, 20.0),
-      const Radius.circular(4.5),
+    final frontWindow = Path()
+      ..moveTo(-5.5, -6.5)
+      ..quadraticBezierTo(0, -8.5, 5.5, -6.5)
+      ..lineTo(6.5, -2)
+      ..lineTo(-6.5, -2)
+      ..close();
+    final rearWindow = Path()
+      ..moveTo(-6, 5)
+      ..lineTo(6, 5)
+      ..lineTo(5, 8.5)
+      ..quadraticBezierTo(0, 9.5, -5, 8.5)
+      ..close();
+    canvas.drawPath(
+      frontWindow,
+      Paint()..color = outline.withValues(alpha: 0.8),
     );
-    canvas.drawRRect(bodyRect, Paint()..color = fgColor);
-
-    final windshield = RRect.fromRectAndRadius(
-      const Rect.fromLTWH(15.5, 13.0, 9.0, 4.5),
-      const Radius.circular(2.0),
+    canvas.drawPath(
+      rearWindow,
+      Paint()..color = outline.withValues(alpha: 0.55),
     );
-    canvas.drawRRect(
-      windshield,
-      Paint()..color = bgColor.withValues(alpha: 0.85),
-    );
+    final lights = Paint()
+      ..color = outline
+      ..strokeWidth = 1.5 * StitchSpace.divider
+      ..strokeCap = StrokeCap.round;
+    canvas.drawLine(const Offset(-6, -10), const Offset(-4, -11), lights);
+    canvas.drawLine(const Offset(6, -10), const Offset(4, -11), lights);
 
-    final picture = recorder.endRecording();
-    final image = await picture.toImage(px, px);
-    final byteData = await image.toByteData(format: ui.ImageByteFormat.png);
-    image.dispose();
-
-    final descriptor = byteData == null
-        ? BitmapDescriptor.defaultMarkerWithHue(BitmapDescriptor.hueAzure)
-        : BitmapDescriptor.bytes(
-            byteData.buffer.asUint8List(),
-            imagePixelRatio: dpr,
-          );
-    _cache[key] = descriptor;
-    return descriptor;
+    return _toBitmap(recorder, Size.square(size), dpr);
   }
 
   Future<BitmapDescriptor> _timeChipBitmap({
@@ -263,12 +297,24 @@ class HomeCarMarkerRenderer {
     required bool isSelected,
     required bool isOwn,
     required double dpr,
-  }) async {
-    final key =
-        'chip_${label}_${palette.brightness.name}_${isSelected}_${isOwn}_${dpr.toStringAsFixed(1)}';
-    final cached = _cache[key];
-    if (cached != null) return cached;
+  }) => _chipIcons.putIfAbsent(
+    (label, palette.brightness, isSelected, isOwn, dpr),
+    () => _drawTimeChip(
+      label: label,
+      palette: palette,
+      isSelected: isSelected,
+      isOwn: isOwn,
+      dpr: dpr,
+    ),
+  );
 
+  Future<BitmapDescriptor> _drawTimeChip({
+    required String label,
+    required StitchPalette palette,
+    required bool isSelected,
+    required bool isOwn,
+    required double dpr,
+  }) {
     final bgColor = isSelected
         ? palette[StitchColor.primary]
         : isOwn
@@ -318,23 +364,42 @@ class HomeCarMarkerRenderer {
     );
     painter.paint(canvas, const Offset(padH, padV));
 
-    final picture = recorder.endRecording();
-    final image = await picture.toImage(
-      (logicalW * dpr).ceil(),
-      (logicalH * dpr).ceil(),
-    );
-    final byteData = await image.toByteData(format: ui.ImageByteFormat.png);
-    image.dispose();
-
-    final descriptor = byteData == null
-        ? BitmapDescriptor.defaultMarker
-        : BitmapDescriptor.bytes(
-            byteData.buffer.asUint8List(),
-            imagePixelRatio: dpr,
-          );
-    _cache[key] = descriptor;
-    return descriptor;
+    painter.dispose();
+    return _toBitmap(recorder, Size(logicalW, logicalH), dpr);
   }
 
-  void clearCache() => _cache.clear();
+  Future<BitmapDescriptor> _toBitmap(
+    ui.PictureRecorder recorder,
+    Size size,
+    double dpr,
+  ) async {
+    final picture = recorder.endRecording();
+    try {
+      final image = await picture.toImage(
+        (size.width * dpr).ceil(),
+        (size.height * dpr).ceil(),
+      );
+      try {
+        final bytes = await image.toByteData(format: ui.ImageByteFormat.png);
+        return bytes == null
+            ? BitmapDescriptor.defaultMarker
+            : BitmapDescriptor.bytes(
+                bytes.buffer.asUint8List(
+                  bytes.offsetInBytes,
+                  bytes.lengthInBytes,
+                ),
+                imagePixelRatio: dpr,
+              );
+      } finally {
+        image.dispose();
+      }
+    } finally {
+      picture.dispose();
+    }
+  }
+
+  void clearCache() {
+    _carIcons.clear();
+    _chipIcons.clear();
+  }
 }

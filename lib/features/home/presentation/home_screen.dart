@@ -89,10 +89,11 @@ class _HomeScreenState extends State<HomeScreen> {
     );
     final signature = [
       palette.brightness.name,
+      dpr,
       loaded.selectedRideId,
       disableAnimations,
       for (final s in specs)
-        '${s.rideId}:${s.headingDeg.toStringAsFixed(1)}:${s.timeChipLabel}:${s.isOwn}:${s.isSelected}',
+        '${s.rideId}:${s.position}:${s.headingDeg}:${s.timeChipLabel}:${s.isOwn}:${s.isSelected}',
     ].join('|');
 
     _syncPulseTimer(

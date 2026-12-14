@@ -1,5 +1,8 @@
+import 'dart:ui' as ui;
+
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:google_maps_flutter/google_maps_flutter.dart';
 import 'package:mride/core/services/ride.dart';
 import 'package:mride/features/home/domain/entities/user_entity.dart';
 import 'package:mride/features/home/domain/repositories/user_repository.dart';
@@ -112,7 +115,78 @@ class _FakeRideService extends RideService {
 }
 
 void main() {
+  TestWidgetsFlutterBinding.ensureInitialized();
+
   group('HomeCarMarkers', () {
+    test(
+      'caches north-facing car artwork at the requested pixel ratio',
+      () async {
+        final items = [
+          HomeRideItem(data: _ride(id: 1, userId: 7, headingDeg: 45)),
+          HomeRideItem(data: _ride(id: 2, userId: 8, headingDeg: 210)),
+          HomeRideItem(data: _ride(id: 3, userId: 9, headingDeg: 270)),
+        ];
+        final renderer = HomeCarMarkerRenderer();
+        final specs = buildCarMarkerSpecs(items: items, selectedRideId: 2);
+        final palette = StitchPalette(Brightness.dark);
+        int? tappedRide;
+
+        Future<Set<Marker>> buildMarkers() => renderer.buildMarkers(
+          specs: specs,
+          palette: palette,
+          pixelRatio: 3.5,
+          onRideTap: (rideId) => tappedRide = rideId,
+        );
+
+        final batches = await Future.wait([buildMarkers(), buildMarkers()]);
+        final markers = {
+          for (final marker in batches.first) marker.markerId.value: marker,
+        };
+        final regular = markers['ride_car_1']!;
+        final selected = markers['ride_car_2']!;
+        expect(regular.flat, isTrue);
+        expect(selected.flat, isTrue);
+        expect(regular.anchor, const Offset(0.5, 0.5));
+        expect(selected.anchor, regular.anchor);
+        expect(regular.rotation, 45);
+        expect(selected.rotation, 210);
+        expect(markers['ride_chip_2']!.rotation, 0);
+        expect(selected.zIndexInt, greaterThan(regular.zIndexInt));
+        selected.onTap!();
+        expect(tappedRide, 2);
+        expect(markers['ride_car_3']!.icon, same(regular.icon));
+        expect(
+          batches.last.singleWhere((m) => m.markerId == selected.markerId).icon,
+          same(selected.icon),
+        );
+
+        final regularIcon = regular.icon as BytesMapBitmap;
+        final selectedIcon = selected.icon as BytesMapBitmap;
+        expect(regularIcon.imagePixelRatio, 3.5);
+        expect(selectedIcon.imagePixelRatio, 3.5);
+        final regularCodec = await ui.instantiateImageCodec(
+          regularIcon.byteData,
+        );
+        final selectedCodec = await ui.instantiateImageCodec(
+          selectedIcon.byteData,
+        );
+        addTearDown(regularCodec.dispose);
+        addTearDown(selectedCodec.dispose);
+        final regularImage = (await regularCodec.getNextFrame()).image;
+        final selectedImage = (await selectedCodec.getNextFrame()).image;
+        addTearDown(regularImage.dispose);
+        addTearDown(selectedImage.dispose);
+        expect(selectedImage.width, greaterThan(regularImage.width));
+        final pixels = (await selectedImage.toByteData())!;
+        final ringPixel =
+            (7 * selectedImage.width + selectedImage.width ~/ 2) * 4;
+        expect(
+          pixels.getUint32(ringPixel),
+          (palette[StitchColor.primary].toARGB32() << 8) & 0xFFFFFFFF | 0xFF,
+        );
+      },
+    );
+
     test('normalizes heading_deg safely into [0, 360)', () {
       expect(normalizeHeadingDeg(null), 0.0);
       expect(normalizeHeadingDeg(double.nan), 0.0);
