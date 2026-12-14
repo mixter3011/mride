@@ -232,6 +232,49 @@ void main() {
 
   group('RideOfferForm widget', () {
     testWidgets(
+      'price keyboard can dismiss with the visible or keyboard Done action',
+      (tester) async {
+        final cubit = CreateRideCubit(
+          rideService: _FakeRideService(),
+          subscriptionService: _FakeSubscriptionService(),
+        );
+        addTearDown(cubit.close);
+        await cubit.setRoute(pickup: _pickup, destination: _dest);
+        await tester.pumpWidget(
+          ShadApp(
+            theme: lightShadTheme,
+            home: Scaffold(body: RideOfferForm(cubit: cubit)),
+          ),
+        );
+        await tester.pumpAndSettle();
+
+        final price = find.byType(TextField);
+        await tester.scrollUntilVisible(
+          price,
+          100,
+          scrollable: find.byType(Scrollable).first,
+        );
+        await tester.enterText(price, '45.50');
+        await tester.pumpAndSettle();
+        final focus = tester.widget<TextField>(price).focusNode!;
+        expect(focus.hasFocus, isTrue);
+        expect(cubit.state.priceText, '45.50');
+        await tester.tap(find.byTooltip('Done'));
+        await tester.pumpAndSettle();
+        expect(focus.hasFocus, isFalse);
+
+        await tester.showKeyboard(price);
+        await tester.testTextInput.receiveAction(TextInputAction.done);
+        await tester.pumpAndSettle();
+        expect(focus.hasFocus, isFalse);
+      },
+      variant: const TargetPlatformVariant({
+        TargetPlatform.iOS,
+        TargetPlatform.android,
+      }),
+    );
+
+    testWidgets(
       'renders Stitch details, review, error card and success without Fair split or Colour',
       (tester) async {
         final rideService = _FakeRideService(

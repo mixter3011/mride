@@ -780,28 +780,9 @@ class _DetailsStep extends StatelessWidget {
                           color: palette[StitchColor.onSurfaceVariant],
                         ),
                       ),
-                      Semantics(
-                        label: 'Price per seat in rupees',
-                        textField: true,
-                        child: TextField(
-                          controller: priceController,
-                          keyboardType: const TextInputType.numberWithOptions(
-                            decimal: true,
-                          ),
-                          onChanged: cubit.setPriceText,
-                          style: StitchText.titleLg.copyWith(
-                            color: palette[StitchColor.primary],
-                          ),
-                          decoration: InputDecoration(
-                            prefixText: '₹',
-                            prefixStyle: StitchText.titleLg.copyWith(
-                              color: palette[StitchColor.primary],
-                            ),
-                            hintText: '0',
-                            border: InputBorder.none,
-                            isDense: true,
-                          ),
-                        ),
+                      _PriceField(
+                        controller: priceController,
+                        onChanged: cubit.setPriceText,
                       ),
                     ],
                   ),
@@ -1094,6 +1075,68 @@ class _FailureCard extends StatelessWidget {
       message: failure.message,
       actionLabel: actionLabel,
       onRetry: onAction,
+    );
+  }
+}
+
+class _PriceField extends StatefulWidget {
+  const _PriceField({required this.controller, required this.onChanged});
+
+  final TextEditingController controller;
+  final ValueChanged<String> onChanged;
+
+  @override
+  State<_PriceField> createState() => _PriceFieldState();
+}
+
+class _PriceFieldState extends State<_PriceField> {
+  final _focusNode = FocusNode();
+
+  @override
+  void dispose() {
+    _focusNode.dispose();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final palette = StitchPalette.of(context);
+    final priceStyle = StitchText.titleLg.copyWith(
+      color: palette[StitchColor.primary],
+    );
+    return ListenableBuilder(
+      listenable: _focusNode,
+      builder: (context, _) => Semantics(
+        label: 'Price per seat in rupees',
+        textField: true,
+        child: TextField(
+          controller: widget.controller,
+          focusNode: _focusNode,
+          keyboardType: const TextInputType.numberWithOptions(decimal: true),
+          textInputAction: TextInputAction.done,
+          onChanged: widget.onChanged,
+          style: priceStyle,
+          decoration: InputDecoration(
+            prefixText: '₹',
+            prefixStyle: priceStyle,
+            hintText: '0',
+            border: InputBorder.none,
+            isDense: true,
+            suffixIconConstraints: const BoxConstraints.tightFor(
+              width: StitchSpace.touchTarget,
+              height: StitchSpace.touchTarget,
+            ),
+            suffixIcon: _focusNode.hasFocus
+                ? IconButton(
+                    tooltip: 'Done',
+                    color: palette[StitchColor.primary],
+                    onPressed: _focusNode.unfocus,
+                    icon: const Icon(Icons.check_rounded),
+                  )
+                : null,
+          ),
+        ),
+      ),
     );
   }
 }

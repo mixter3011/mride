@@ -10,6 +10,7 @@ import 'package:google_sign_in/google_sign_in.dart';
 import 'package:mride/shared/router/app_router.dart';
 import 'package:mride/shared/themes/shad_theme.dart';
 import 'package:mride/shared/themes/theme_cubit.dart';
+import 'package:mride/shared/widgets/app_keyboard_behavior.dart';
 import 'package:mride/injection.dart';
 import 'package:shadcn_ui/shadcn_ui.dart';
 
@@ -142,7 +143,7 @@ class _MyAppState extends State<MyApp> with WidgetsBindingObserver {
                 unawaited(_webSocketService.connect());
               }
             },
-            child: ScaffoldMessenger(child: child!),
+            child: AppKeyboardBehavior(child: ScaffoldMessenger(child: child!)),
           ),
         ),
       ),

@@ -243,6 +243,9 @@ class AppInput extends StatelessWidget {
             child: ShadInput(
               controller: controller,
               keyboardType: keyboardType,
+              textInputAction: keyboardType?.index == TextInputType.number.index
+                  ? TextInputAction.done
+                  : null,
               obscureText: obscureText,
               onChanged: (value) {
                 field.didChange(value);
