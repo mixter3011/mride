@@ -29,11 +29,18 @@ class ChatService {
     }
   }
 
-  Future<ChatMessage> sendMessage(int rideId, String message) async {
+  Future<ChatMessage> sendMessage(
+    int rideId,
+    String message, {
+    String? clientMessageId,
+  }) async {
     try {
       final response = await _client.post(
         '/ride/$rideId/chat/send',
-        data: {'message': message},
+        data: {
+          'message': message,
+          if (clientMessageId != null) 'client_msg_id': clientMessageId,
+        },
       );
 
       if (response.statusCode == 200) {
@@ -147,6 +154,7 @@ class ChatMessage {
   final ChatSender sender;
   final bool isMine;
   final bool isRead;
+  final String? clientMessageId;
 
   ChatMessage({
     required this.id,
@@ -157,6 +165,7 @@ class ChatMessage {
     required this.sender,
     required this.isMine,
     required this.isRead,
+    this.clientMessageId,
   });
 
   factory ChatMessage.fromJson(Map<String, dynamic> json) {
@@ -169,8 +178,21 @@ class ChatMessage {
       sender: ChatSender.fromJson(json['sender']),
       isMine: json['is_mine'] ?? false,
       isRead: json['is_read'] ?? false,
+      clientMessageId: json['client_msg_id'] as String?,
     );
   }
+
+  ChatMessage withClientMessageId(String value) => ChatMessage(
+    id: id,
+    rideId: rideId,
+    senderId: senderId,
+    message: message,
+    createdAt: createdAt,
+    sender: sender,
+    isMine: isMine,
+    isRead: isRead,
+    clientMessageId: value,
+  );
 }
 
 class ChatSender {

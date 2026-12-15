@@ -1,7 +1,14 @@
+import 'dart:async';
+
+import 'package:dio/dio.dart';
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
+import 'package:flutter_secure_storage/flutter_secure_storage.dart';
 import 'package:flutter_bloc/flutter_bloc.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:mride/core/network/dio_client.dart';
 import 'package:mride/core/services/chat_service.dart';
+import 'package:mride/core/services/realtime_service.dart';
 import 'package:mride/core/services/subscription.dart';
 import 'package:mride/features/chat/presentation/bloc/chat_cubit.dart';
 import 'package:mride/features/chat/presentation/chat_list_screen.dart';
@@ -9,6 +16,7 @@ import 'package:mride/features/chat/presentation/chat_screen.dart';
 import 'package:mride/shared/themes/shad_theme.dart';
 import 'package:mride/shared/widgets/stitch_components.dart';
 import 'package:shadcn_ui/shadcn_ui.dart';
+import 'package:shared_preferences/shared_preferences.dart';
 
 class _FakeChatService extends ChatService {
   _FakeChatService({
@@ -19,6 +27,7 @@ class _FakeChatService extends ChatService {
     this.readOnlyReason = '',
     this.failLoad = false,
     this.failSendCount = 0,
+    this.sendGate,
   });
 
   final List<ChatRoomInfo> activeRooms;
@@ -28,6 +37,8 @@ class _FakeChatService extends ChatService {
   final String readOnlyReason;
   final bool failLoad;
   int failSendCount;
+  final Completer<void>? sendGate;
+  final sentClientIds = <String?>[];
   final List<String> sentMessages = [];
 
   @override
@@ -64,7 +75,13 @@ class _FakeChatService extends ChatService {
   }
 
   @override
-  Future<ChatMessage> sendMessage(int rideId, String message) async {
+  Future<ChatMessage> sendMessage(
+    int rideId,
+    String message, {
+    String? clientMessageId,
+  }) async {
+    sentClientIds.add(clientMessageId);
+    await sendGate?.future;
     if (failSendCount > 0) {
       failSendCount--;
       throw Exception('send failed');
@@ -77,6 +94,7 @@ class _FakeChatService extends ChatService {
       message: message,
       createdAt: DateTime.now(),
       sender: ChatSender(id: 1, fullName: 'You'),
+      clientMessageId: clientMessageId,
       isMine: true,
       isRead: false,
     );
@@ -99,6 +117,33 @@ class _FakeSubscriptionService implements SubscriptionService {
   dynamic noSuchMethod(Invocation invocation) => super.noSuchMethod(invocation);
 }
 
+ChatMessage _message(int id, String text, DateTime date) => ChatMessage(
+  id: id,
+  rideId: 15,
+  senderId: 2,
+  message: text,
+  createdAt: date,
+  sender: ChatSender(id: 2, fullName: 'Test driver'),
+  isMine: false,
+  isRead: false,
+);
+
+Map<String, dynamic> _chatFrame(int id, String text, DateTime date) => {
+  'type': 'chat_message',
+  'data': {
+    'chat_kind': 'ride',
+    'chat_id': 15,
+    'message': {
+      'id': id,
+      'ride_id': 15,
+      'sender_id': 2,
+      'message': text,
+      'created_at': date.toUtc().toIso8601String(),
+      'sender': {'id': 2, 'full_name': 'Test driver'},
+    },
+  },
+};
+
 Widget _wrapChat(Widget child, {ThemeMode themeMode = ThemeMode.light}) {
   return ShadApp(
     theme: lightShadTheme,
@@ -109,6 +154,69 @@ Widget _wrapChat(Widget child, {ThemeMode themeMode = ThemeMode.light}) {
 }
 
 void main() {
+  TestWidgetsFlutterBinding.ensureInitialized();
+
+  test('both chat send endpoints carry and decode client_msg_id', () async {
+    SharedPreferences.setMockInitialValues({});
+    FlutterSecureStorage.setMockInitialValues({});
+    final requests = <RequestOptions>[];
+    final transport = Dio(BaseOptions(baseUrl: DioClient.baseUrl))
+      ..interceptors.add(
+        InterceptorsWrapper(
+          onRequest: (request, handler) {
+            requests.add(request);
+            final requestBody = request.data as Map<String, dynamic>;
+            final message =
+                _chatFrame(
+                      42,
+                      requestBody['message'] as String,
+                      DateTime.utc(2026),
+                    )['data']
+                    as Map<String, dynamic>;
+            handler.resolve(
+              Response(
+                requestOptions: request,
+                statusCode: 200,
+                data: {
+                  'data': {
+                    ...message['message'] as Map<String, dynamic>,
+                    'client_msg_id': requestBody['client_msg_id'],
+                  },
+                },
+              ),
+            );
+          },
+        ),
+      );
+    final client = DioClient.test();
+    await client.init(transport: transport);
+    addTearDown(client.dispose);
+    final sentRide = await ChatService(
+      dioClient: client,
+    ).sendMessage(15, 'Ride chat', clientMessageId: 'client-ride-1');
+    final sentSubscription = await SubscriptionService(dioClient: client)
+        .sendSubscriptionMessage(
+          15,
+          'Recurring chat',
+          clientMessageId: 'client-recurring-1',
+        );
+
+    expect(requests.map((request) => request.path), [
+      '/ride/15/chat/send',
+      '/subscription/15/chat/send',
+    ]);
+    expect(requests.first.data, {
+      'message': 'Ride chat',
+      'client_msg_id': 'client-ride-1',
+    });
+    expect(requests.last.data, {
+      'message': 'Recurring chat',
+      'client_msg_id': 'client-recurring-1',
+    });
+    expect(sentRide.clientMessageId, 'client-ride-1');
+    expect(sentSubscription.clientMessageId, 'client-recurring-1');
+  });
+
   group('ChatListScreen', () {
     testWidgets('renders active, recurring, and expired chats with context', (
       tester,
@@ -285,6 +393,175 @@ void main() {
 
         expect(find.text('Failed to send'), findsNothing);
         expect(chatService.sentMessages, ['At pickup point']);
+        expect(chatService.sentClientIds, hasLength(2));
+        expect(chatService.sentClientIds.first, isNotNull);
+        expect(chatService.sentClientIds.last, chatService.sentClientIds.first);
+      },
+    );
+
+    testWidgets(
+      'grows the composer, shows an optimistic bubble and reconciles the echo',
+      (tester) async {
+        final gate = Completer<void>();
+        final chatService = _FakeChatService(sendGate: gate);
+        final cubit = ChatCubit(chatService, null, _FakeSubscriptionService());
+        addTearDown(cubit.close);
+        await tester.pumpWidget(
+          _wrapChat(
+            BlocProvider.value(
+              value: cubit,
+              child: const ChatScreen(chatId: 15),
+            ),
+          ),
+        );
+        await tester.pumpAndSettle();
+
+        final composer = find.byType(TextField);
+        expect(tester.widget<TextField>(composer).maxLines, 5);
+        const draft = 'Good morning\nWaiting at the gate';
+        await tester.enterText(composer, draft);
+        await tester.tap(find.byTooltip('Send message'));
+        await tester.pumpAndSettle();
+
+        expect(find.text(draft), findsOneWidget);
+        expect(find.text('Sending...'), findsOneWidget);
+        final localId = chatService.sentClientIds.single;
+        expect(
+          localId,
+          (cubit.state as ChatLoaded).pendingMessages.single.localId,
+        );
+
+        gate.complete();
+        await tester.pumpAndSettle();
+        final sent = cubit.state as ChatLoaded;
+        expect(sent.pendingMessages, isEmpty);
+        expect(sent.messages.single.clientMessageId, localId);
+        expect(find.text(draft), findsOneWidget);
+        expect(find.text('Sending...'), findsNothing);
+        expect(find.textContaining('Sent'), findsOneWidget);
+      },
+    );
+
+    testWidgets('groups sender bubbles by day and copies text on long press', (
+      tester,
+    ) async {
+      final now = DateTime.now();
+      final today = DateTime(now.year, now.month, now.day, 12);
+      final yesterday = DateTime(now.year, now.month, now.day - 1, 12);
+      final chatService = _FakeChatService(
+        historyMessages: [
+          _message(1, 'Yesterday message', yesterday),
+          _message(2, 'Today first', today),
+          _message(3, 'Today second', today.add(const Duration(minutes: 1))),
+        ],
+      );
+      final cubit = ChatCubit(chatService, null, _FakeSubscriptionService());
+      addTearDown(cubit.close);
+      String? copied;
+      final messenger =
+          TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger;
+      messenger.setMockMethodCallHandler(SystemChannels.platform, (call) async {
+        if (call.method == 'Clipboard.setData') {
+          copied = (call.arguments as Map)['text'] as String?;
+        }
+        return null;
+      });
+      addTearDown(
+        () => messenger.setMockMethodCallHandler(SystemChannels.platform, null),
+      );
+      await tester.pumpWidget(
+        _wrapChat(
+          BlocProvider.value(value: cubit, child: const ChatScreen(chatId: 15)),
+        ),
+      );
+      await tester.pumpAndSettle();
+      expect(find.text('Today'), findsOneWidget);
+      expect(find.text('Yesterday'), findsOneWidget);
+      expect(find.text('Test driver'), findsNWidgets(2));
+      expect(
+        tester.getTopLeft(find.text('Yesterday')).dy,
+        lessThan(tester.getTopLeft(find.text('Today')).dy),
+      );
+      await tester.longPress(find.text('Today second'));
+      await tester.pumpAndSettle();
+      expect(copied, 'Today second');
+    });
+
+    testWidgets(
+      'holds the reading position until the new messages chip is opened',
+      (tester) async {
+        final frames = StreamController<Map<String, dynamic>>();
+        final realtime = RealtimeService.fromFrames(frames.stream);
+        final now = DateTime.now();
+        final history = [
+          for (var id = 1; id <= 30; id++)
+            _message(
+              id,
+              'Message $id',
+              now.subtract(Duration(minutes: 31 - id)),
+            ),
+        ];
+        final chatService = _FakeChatService(historyMessages: history);
+        final cubit = ChatCubit(
+          chatService,
+          realtime,
+          _FakeSubscriptionService(),
+        );
+        addTearDown(() async {
+          await cubit.close();
+          await realtime.close();
+          await frames.close();
+        });
+        await tester.pumpWidget(
+          _wrapChat(
+            BlocProvider.value(
+              value: cubit,
+              child: const ChatScreen(chatId: 15),
+            ),
+          ),
+        );
+        await tester.pumpAndSettle();
+        final list = find.byKey(const ValueKey('chat_thread'));
+        expect(tester.widget<ListView>(list).reverse, isTrue);
+        expect(find.text('Message 30').hitTestable(), findsOneWidget);
+        await tester.drag(list, const Offset(0, 440));
+        await tester.pumpAndSettle();
+        final scroll = tester.widget<ListView>(list).controller!;
+        final oldOffset = scroll.offset;
+        expect(oldOffset, greaterThan(48));
+
+        tester.view.viewInsets = const FakeViewPadding(bottom: 160);
+        addTearDown(tester.view.resetViewInsets);
+        await tester.pumpAndSettle();
+        expect(scroll.offset, closeTo(oldOffset, 0.1));
+
+        frames.add(_chatFrame(31, 'Incoming while reading', now));
+        await tester.pump();
+        await tester.pumpAndSettle();
+        expect(find.text('New messages'), findsOneWidget);
+        expect(scroll.offset, closeTo(oldOffset, 0.1));
+        expect(find.text('Incoming while reading').hitTestable(), findsNothing);
+
+        await tester.tap(find.text('New messages'));
+        await tester.pumpAndSettle();
+        expect(scroll.offset, 0);
+        expect(find.text('New messages'), findsNothing);
+        expect(
+          find.text('Incoming while reading').hitTestable(),
+          findsOneWidget,
+        );
+
+        frames.add(
+          _chatFrame(
+            32,
+            'Incoming at newest',
+            now.add(const Duration(seconds: 1)),
+          ),
+        );
+        await tester.pump();
+        await tester.pumpAndSettle();
+        expect(find.text('Incoming at newest').hitTestable(), findsOneWidget);
+        expect(find.text('New messages'), findsNothing);
       },
     );
 

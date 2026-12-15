@@ -1,4 +1,5 @@
 import 'dart:async';
+import 'dart:math';
 import 'package:flutter_bloc/flutter_bloc.dart';
 import 'package:mride/core/services/chat_service.dart';
 import 'package:mride/core/services/subscription.dart';
@@ -116,7 +117,9 @@ class ChatCubit extends Cubit<ChatState> {
   int _roomsRequest = 0;
   int? _currentRideId;
   bool _currentIsSubscription = false;
+  final _messageNonce = Random.secure().nextInt(1 << 30).toRadixString(36);
   int _localMessageCounter = 0;
+  int _threadRequest = 0;
   List<UnifiedChatRoom>? _activeChatRooms;
   List<UnifiedChatRoom>? _expiredChatRooms;
 
@@ -175,9 +178,13 @@ class ChatCubit extends Cubit<ChatState> {
     final byId = {
       if (current is ChatLoaded)
         for (final message in current.messages) message.id: message,
-      for (final message in loaded) message.id: message,
-      for (final message in _incoming) message.id: message,
     };
+    for (final message in [...loaded, ..._incoming]) {
+      final previousId = byId[message.id]?.clientMessageId;
+      byId[message.id] = message.clientMessageId == null && previousId != null
+          ? message.withClientMessageId(previousId)
+          : message;
+    }
     _incoming.clear();
     return byId.values.toList()
       ..sort((a, b) => a.createdAt.compareTo(b.createdAt));
@@ -274,6 +281,7 @@ class ChatCubit extends Cubit<ChatState> {
     UnifiedChatRoom? roomInfo,
     bool background = false,
   }) async {
+    final request = ++_threadRequest;
     try {
       if (!background || state is! ChatLoaded) {
         _incoming.clear();
@@ -289,7 +297,7 @@ class ChatCubit extends Cubit<ChatState> {
       final resolvedRoom =
           roomInfo ?? _findCachedRoom(rideId, isSubscription: false);
 
-      if (!isClosed) {
+      if (!isClosed && request == _threadRequest) {
         emit(
           ChatLoaded(
             messages: _mergeMessages(response.messages),
@@ -308,7 +316,9 @@ class ChatCubit extends Cubit<ChatState> {
         );
       }
     } catch (e) {
-      if (!isClosed && (!background || state is! ChatLoaded)) {
+      if (!isClosed &&
+          request == _threadRequest &&
+          (!background || state is! ChatLoaded)) {
         emit(ChatError(_friendlyError(e)));
       }
     }
@@ -319,6 +329,7 @@ class ChatCubit extends Cubit<ChatState> {
     UnifiedChatRoom? roomInfo,
     bool background = false,
   }) async {
+    final request = ++_threadRequest;
     try {
       if (!background || state is! ChatLoaded) {
         _incoming.clear();
@@ -335,7 +346,7 @@ class ChatCubit extends Cubit<ChatState> {
       final resolvedRoom =
           roomInfo ?? _findCachedRoom(subscriptionId, isSubscription: true);
 
-      if (!isClosed) {
+      if (!isClosed && request == _threadRequest) {
         emit(
           ChatLoaded(
             messages: _mergeMessages(response.messages),
@@ -349,7 +360,9 @@ class ChatCubit extends Cubit<ChatState> {
         );
       }
     } catch (e) {
-      if (!isClosed && (!background || state is! ChatLoaded)) {
+      if (!isClosed &&
+          request == _threadRequest &&
+          (!background || state is! ChatLoaded)) {
         emit(ChatError(_friendlyError(e)));
       }
     }
@@ -368,17 +381,28 @@ class ChatCubit extends Cubit<ChatState> {
 
   Future<void> retryMessage(String localId) async {
     final current = state;
-    if (current is! ChatLoaded) return;
-    final match = current.pendingMessages.where((m) => m.localId == localId);
-    if (match.isEmpty) return;
-    final item = match.first;
-    final remaining = current.pendingMessages
-        .where((m) => m.localId != localId)
-        .toList(growable: false);
-    emit(current.copyWith(pendingMessages: remaining));
-    await _sendOutgoing(
+    if (current is! ChatLoaded || !current.canSend) return;
+    final failed = current.pendingMessages
+        .where(
+          (message) =>
+              message.localId == localId &&
+              message.status == OutgoingDeliveryStatus.failed,
+        )
+        .firstOrNull;
+    if (failed == null) return;
+
+    final sending = failed.copyWith(status: OutgoingDeliveryStatus.sending);
+    emit(
+      current.copyWith(
+        pendingMessages: [
+          for (final item in current.pendingMessages)
+            if (item.localId == localId) sending else item,
+        ],
+      ),
+    );
+    await _deliver(
       current.rideId,
-      item.text,
+      sending,
       isSubscription: _currentIsSubscription,
     );
   }
@@ -389,61 +413,102 @@ class ChatCubit extends Cubit<ChatState> {
     required bool isSubscription,
   }) async {
     final current = state;
-    if (current is! ChatLoaded || !current.canSend) return;
+    if (current is! ChatLoaded ||
+        !current.canSend ||
+        current.rideId != chatId ||
+        _currentIsSubscription != isSubscription) {
+      return;
+    }
 
     final trimmed = text.trim();
     if (trimmed.isEmpty) return;
 
-    final localId = 'local_${++_localMessageCounter}';
+    final now = DateTime.now();
     final pending = PendingChatMessage(
-      localId: localId,
+      localId:
+          'chat_${now.microsecondsSinceEpoch}_${_messageNonce}_${++_localMessageCounter}',
       text: trimmed,
-      createdAt: DateTime.now(),
+      createdAt: now,
       status: OutgoingDeliveryStatus.sending,
     );
 
     emit(
       current.copyWith(pendingMessages: [...current.pendingMessages, pending]),
     );
+    await _deliver(chatId, pending, isSubscription: isSubscription);
+  }
 
+  Future<void> _deliver(
+    int chatId,
+    PendingChatMessage pending, {
+    required bool isSubscription,
+  }) async {
     try {
       final sent = isSubscription
-          ? await _subscriptionService.sendSubscriptionMessage(chatId, trimmed)
-          : await _chatService.sendMessage(chatId, trimmed);
-
-      final latest = state;
-      if (latest is ChatLoaded && !isClosed) {
-        final remaining = latest.pendingMessages
-            .where((m) => m.localId != localId)
-            .toList(growable: false);
-        final alreadyPresent = latest.messages.any((m) => m.id == sent.id);
-        emit(
-          latest.copyWith(
-            messages: alreadyPresent
-                ? latest.messages
-                : [...latest.messages, sent],
-            pendingMessages: remaining,
-          ),
-        );
-      }
-
-      _updateChatRoomsInBackground();
-    } catch (e) {
-      final latest = state;
-      if (latest is ChatLoaded && !isClosed) {
-        final updatedPending = latest.pendingMessages
-            .map(
-              (m) => m.localId == localId
-                  ? m.copyWith(
-                      status: OutgoingDeliveryStatus.failed,
-                      errorMessage: _friendlyError(e),
-                    )
-                  : m,
+          ? await _subscriptionService.sendSubscriptionMessage(
+              chatId,
+              pending.text,
+              clientMessageId: pending.localId,
             )
-            .toList(growable: false);
-        emit(latest.copyWith(pendingMessages: updatedPending));
+          : await _chatService.sendMessage(
+              chatId,
+              pending.text,
+              clientMessageId: pending.localId,
+            );
+      // Older servers may omit the echo. The response still belongs to this
+      // request. A different echo must never reconcile another pending bubble.
+      final echo = sent.clientMessageId;
+      if (echo != null && echo != pending.localId) {
+        throw const FormatException('Unexpected chat reconciliation ID');
       }
+
+      final latest = _currentThread(chatId, isSubscription);
+      if (latest == null) return;
+      final remaining = latest.pendingMessages
+          .where((message) => message.localId != pending.localId)
+          .toList(growable: false);
+      final existing = latest.messages.indexWhere(
+        (message) => message.id == sent.id,
+      );
+      final messages = [...latest.messages];
+      final confirmed = echo == null
+          ? sent.withClientMessageId(pending.localId)
+          : sent;
+      if (existing < 0) {
+        messages.add(confirmed);
+      } else {
+        messages[existing] = confirmed;
+      }
+      emit(latest.copyWith(messages: messages, pendingMessages: remaining));
+      unawaited(_updateChatRoomsInBackground());
+    } catch (error) {
+      final latest = _currentThread(chatId, isSubscription);
+      if (latest == null) return;
+      emit(
+        latest.copyWith(
+          pendingMessages: [
+            for (final message in latest.pendingMessages)
+              if (message.localId == pending.localId)
+                message.copyWith(
+                  status: OutgoingDeliveryStatus.failed,
+                  errorMessage: _friendlyError(error),
+                )
+              else
+                message,
+          ],
+        ),
+      );
     }
+  }
+
+  ChatLoaded? _currentThread(int chatId, bool isSubscription) {
+    final current = state;
+    return !isClosed &&
+            current is ChatLoaded &&
+            current.rideId == chatId &&
+            _currentIsSubscription == isSubscription
+        ? current
+        : null;
   }
 
   Future<void> markChatAsRead(int rideId) async {

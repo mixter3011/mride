@@ -1,8 +1,10 @@
+import 'dart:async';
+
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 import 'package:flutter_bloc/flutter_bloc.dart';
 import 'package:go_router/go_router.dart';
 import 'package:mride/core/services/chat_service.dart';
-import 'package:mride/core/utils/time_formatter.dart';
 import 'package:mride/features/chat/presentation/bloc/chat_cubit.dart';
 import 'package:mride/features/chat/presentation/chat_list_screen.dart';
 import 'package:mride/shared/themes/shad_theme.dart';
@@ -33,12 +35,21 @@ class _ChatScreenState extends State<ChatScreen> {
 
   final TextEditingController _messageController = TextEditingController();
   final ScrollController _scrollController = ScrollController();
+  final _deferredIncomingIds = <int>{};
+  Set<int>? _knownMessages;
+
+  bool get _nearLatest =>
+      !_scrollController.hasClients ||
+      _scrollController.offset <= StitchSpace.touchTarget;
 
   @override
   void initState() {
     super.initState();
+    _scrollController.addListener(_handleScroll);
     final cubit = context.read<ChatCubit>();
-    if (cubit.state is ChatInitial) {
+    if (cubit.state case final ChatLoaded initial) {
+      _knownMessages = initial.messages.map((message) => message.id).toSet();
+    } else if (cubit.state is ChatInitial) {
       if (widget.isSubscription) {
         cubit.loadSubscriptionChatHistory(widget.chatId);
       } else {
@@ -64,17 +75,50 @@ class _ChatScreenState extends State<ChatScreen> {
     }
   }
 
-  void _sendText(String text) {
+  void _sendText(String text, {bool clearDraft = false}) {
     final trimmed = text.trim();
-    if (trimmed.isEmpty) return;
-
     final cubit = context.read<ChatCubit>();
+    final state = cubit.state;
+    if (trimmed.isEmpty || state is! ChatLoaded || !state.canSend) return;
+
+    unawaited(HapticFeedback.lightImpact());
     if (widget.isSubscription) {
-      cubit.sendSubscriptionMessage(widget.chatId, trimmed);
+      unawaited(cubit.sendSubscriptionMessage(widget.chatId, trimmed));
     } else {
-      cubit.sendMessage(widget.chatId, trimmed);
+      unawaited(cubit.sendMessage(widget.chatId, trimmed));
     }
-    _messageController.clear();
+    if (clearDraft) _messageController.clear();
+    _showLatest();
+  }
+
+  void _onThreadChanged(BuildContext context, ChatState state) {
+    if (state is! ChatLoaded) return;
+    final previouslySeen = _knownMessages;
+    _knownMessages = state.messages.map((message) => message.id).toSet();
+    if (previouslySeen == null) return;
+    final incoming = state.messages
+        .where(
+          (message) => !message.isMine && !previouslySeen.contains(message.id),
+        )
+        .map((message) => message.id);
+    if (incoming.isEmpty) return;
+    if (_nearLatest) {
+      _showLatest();
+    } else {
+      // Hold new entries out of the layout to keep the reader's position.
+      setState(() => _deferredIncomingIds.addAll(incoming));
+    }
+  }
+
+  void _handleScroll() {
+    if (_nearLatest && _deferredIncomingIds.isNotEmpty) _showLatest();
+  }
+
+  void _showLatest() {
+    if (_deferredIncomingIds.isNotEmpty) setState(_deferredIncomingIds.clear);
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (mounted && _scrollController.hasClients) _scrollController.jumpTo(0);
+    });
   }
 
   @override
@@ -84,7 +128,8 @@ class _ChatScreenState extends State<ChatScreen> {
     return Scaffold(
       backgroundColor: palette[StitchColor.background],
       body: SafeArea(
-        child: BlocBuilder<ChatCubit, ChatState>(
+        child: BlocConsumer<ChatCubit, ChatState>(
+          listener: _onThreadChanged,
           builder: (context, state) {
             final loaded = state is ChatLoaded ? state : null;
             return Column(
@@ -108,7 +153,8 @@ class _ChatScreenState extends State<ChatScreen> {
                     controller: _messageController,
                     quickReplies: _quickReplies,
                     onQuickReply: _sendText,
-                    onSend: () => _sendText(_messageController.text),
+                    onSend: () =>
+                        _sendText(_messageController.text, clearDraft: true),
                   ),
               ],
             );
@@ -177,36 +223,83 @@ class _ChatScreenState extends State<ChatScreen> {
         );
       }
 
-      final totalItems = state.messages.length + state.pendingMessages.length;
-      return ListView.builder(
-        controller: _scrollController,
-        padding: const EdgeInsets.symmetric(
-          horizontal: StitchSpace.lg,
-          vertical: StitchSpace.md,
-        ),
-        itemCount: totalItems,
-        itemBuilder: (context, index) {
-          if (index < state.messages.length) {
-            final msg = state.messages[index];
-            final prev = index > 0 ? state.messages[index - 1] : null;
-            final showDateHeader =
-                prev == null || !_isSameDay(prev.createdAt, msg.createdAt);
-            return Column(
-              crossAxisAlignment: CrossAxisAlignment.stretch,
-              children: [
-                if (showDateHeader) _DateDivider(date: msg.createdAt),
-                _MessageBubble(message: msg),
-              ],
-            );
-          }
-
-          final pending = state.pendingMessages[index - state.messages.length];
-          return _PendingMessageBubble(
-            pending: pending,
-            onRetry: () =>
-                context.read<ChatCubit>().retryMessage(pending.localId),
-          );
-        },
+      final entries = [
+        for (final message in state.messages)
+          if (!_deferredIncomingIds.contains(message.id))
+            _ThreadEntry.sent(message),
+        for (final message in state.pendingMessages)
+          _ThreadEntry.pending(message),
+      ]..sort((a, b) => a.date.compareTo(b.date));
+      final indices = {
+        for (final (index, entry) in entries.indexed)
+          ValueKey(entry.id): entries.length - 1 - index,
+      };
+      return Stack(
+        children: [
+          ListView.builder(
+            key: const ValueKey('chat_thread'),
+            controller: _scrollController,
+            reverse: true,
+            padding: const EdgeInsets.symmetric(
+              horizontal: StitchSpace.lg,
+              vertical: StitchSpace.md,
+            ),
+            itemCount: entries.length,
+            findChildIndexCallback: (key) => indices[key],
+            itemBuilder: (context, index) {
+              final i = entries.length - 1 - index;
+              final entry = entries[i];
+              final previous = i > 0 ? entries[i - 1] : null;
+              final next = i + 1 < entries.length ? entries[i + 1] : null;
+              final startsGroup = !entry.groupsWith(previous);
+              final endsGroup = !entry.groupsWith(next);
+              return Column(
+                key: ValueKey(entry.id),
+                crossAxisAlignment: CrossAxisAlignment.stretch,
+                children: [
+                  if (previous == null ||
+                      !_isSameDay(previous.date, entry.date))
+                    _DateDivider(date: entry.date),
+                  _MessageBubble(
+                    entry: entry,
+                    startsGroup: startsGroup,
+                    endsGroup: endsGroup,
+                    onRetry: state.canSend && entry.isFailed
+                        ? () {
+                            _showLatest();
+                            unawaited(
+                              context.read<ChatCubit>().retryMessage(
+                                entry.pending!.localId,
+                              ),
+                            );
+                          }
+                        : null,
+                  ),
+                ],
+              );
+            },
+          ),
+          if (_deferredIncomingIds.isNotEmpty)
+            Positioned(
+              bottom: StitchSpace.md,
+              left: 0,
+              right: 0,
+              child: Center(
+                child: FilledButton.icon(
+                  onPressed: _showLatest,
+                  icon: const Icon(Icons.arrow_downward_rounded),
+                  label: const Text('New messages'),
+                  style: FilledButton.styleFrom(
+                    minimumSize: const Size(
+                      StitchSpace.touchTarget,
+                      StitchSpace.touchTarget,
+                    ),
+                    textStyle: StitchText.labelMd,
+                  ),
+                ),
+              ),
+            ),
+        ],
       );
     }
     return const SizedBox.shrink();
@@ -342,7 +435,15 @@ class _DateDivider extends StatelessWidget {
   Widget build(BuildContext context) {
     final palette = StitchPalette.of(context);
     final now = DateTime.now();
-    final label = _isSameDay(date, now) ? 'Today' : formatAppTime(date);
+    final yesterday = DateTime(now.year, now.month, now.day - 1);
+    final String label;
+    if (_isSameDay(date, now)) {
+      label = 'Today';
+    } else if (_isSameDay(date, yesterday)) {
+      label = 'Yesterday';
+    } else {
+      label = MaterialLocalizations.of(context).formatShortDate(date.toLocal());
+    }
 
     return Padding(
       padding: const EdgeInsets.symmetric(vertical: StitchSpace.md),
@@ -370,19 +471,71 @@ class _DateDivider extends StatelessWidget {
   }
 }
 
-class _MessageBubble extends StatelessWidget {
-  const _MessageBubble({required this.message});
+class _ThreadEntry {
+  const _ThreadEntry.sent(ChatMessage value) : message = value, pending = null;
+  const _ThreadEntry.pending(PendingChatMessage value)
+    : pending = value,
+      message = null;
 
-  final ChatMessage message;
+  final ChatMessage? message;
+  final PendingChatMessage? pending;
+
+  String get id =>
+      pending?.localId ?? message!.clientMessageId ?? 'message_${message!.id}';
+  bool get isMine => pending != null || message!.isMine;
+  bool get isFailed => pending?.status == OutgoingDeliveryStatus.failed;
+  String get text => pending?.text ?? message!.message;
+  DateTime get date => pending?.createdAt ?? message!.createdAt;
+
+  bool groupsWith(_ThreadEntry? other) {
+    if (other == null ||
+        isMine != other.isMine ||
+        !_isSameDay(date, other.date)) {
+      return false;
+    }
+    return (isMine || message?.senderId == other.message?.senderId) &&
+        date.difference(other.date).abs() <= const Duration(minutes: 5);
+  }
+}
+
+class _MessageBubble extends StatelessWidget {
+  const _MessageBubble({
+    required this.entry,
+    required this.startsGroup,
+    required this.endsGroup,
+    this.onRetry,
+  });
+
+  final _ThreadEntry entry;
+  final bool startsGroup;
+  final bool endsGroup;
+  final VoidCallback? onRetry;
 
   @override
   Widget build(BuildContext context) {
     final palette = StitchPalette.of(context);
-    final isMine = message.isMine;
-    final maxBubbleWidth = MediaQuery.sizeOf(context).width * 0.78;
+    final sender = entry.message?.sender;
+    final isMine = entry.isMine;
+    final body = entry.isFailed
+        ? palette[StitchColor.errorContainer]
+        : isMine
+        ? palette[StitchColor.primary]
+        : palette[StitchColor.surfaceContainerLowest];
+    final foreground = entry.isFailed
+        ? palette[StitchColor.onErrorContainer]
+        : palette[isMine ? StitchColor.onPrimary : StitchColor.onSurface];
+    final caption = StitchText.caption.copyWith(
+      color:
+          palette[entry.isFailed
+              ? StitchColor.error
+              : StitchColor.onSurfaceVariant],
+    );
+    const avatarSize = StitchSpace.xl + StitchSpace.xs;
 
     return Padding(
-      padding: const EdgeInsets.only(bottom: StitchSpace.md),
+      padding: EdgeInsets.only(
+        bottom: endsGroup ? StitchSpace.md : StitchSpace.xs,
+      ),
       child: Row(
         mainAxisAlignment: isMine
             ? MainAxisAlignment.end
@@ -390,79 +543,110 @@ class _MessageBubble extends StatelessWidget {
         crossAxisAlignment: CrossAxisAlignment.end,
         children: [
           if (!isMine) ...[
-            AppAvatar(
-              name: message.sender.fullName,
-              avatarUrl: message.sender.avatarUrl,
-              size: 28,
+            SizedBox(
+              width: avatarSize,
+              child: endsGroup && sender != null
+                  ? AppAvatar(
+                      name: sender.fullName,
+                      avatarUrl: sender.avatarUrl,
+                      size: avatarSize,
+                    )
+                  : null,
             ),
             const SizedBox(width: StitchSpace.sm),
           ],
-          ConstrainedBox(
-            constraints: BoxConstraints(maxWidth: maxBubbleWidth),
-            child: Column(
-              crossAxisAlignment: isMine
-                  ? CrossAxisAlignment.end
-                  : CrossAxisAlignment.start,
-              children: [
-                if (!isMine && message.sender.fullName.isNotEmpty)
-                  Padding(
-                    padding: const EdgeInsets.only(
-                      left: StitchSpace.xs,
-                      bottom: StitchSpace.xs,
+          Flexible(
+            child: ConstrainedBox(
+              constraints: BoxConstraints(
+                maxWidth: MediaQuery.sizeOf(context).width * 0.78,
+              ),
+              child: Column(
+                crossAxisAlignment: isMine
+                    ? CrossAxisAlignment.end
+                    : CrossAxisAlignment.start,
+                children: [
+                  if (startsGroup &&
+                      !isMine &&
+                      sender != null &&
+                      sender.fullName.isNotEmpty)
+                    Padding(
+                      padding: const EdgeInsets.only(
+                        left: StitchSpace.xs,
+                        bottom: StitchSpace.xs,
+                      ),
+                      child: Text(
+                        sender.fullName,
+                        style: StitchText.labelMd.copyWith(
+                          color: palette[StitchColor.onSurfaceVariant],
+                        ),
+                      ),
                     ),
-                    child: Text(
-                      message.sender.fullName,
-                      style: StitchText.labelMd.copyWith(
-                        color: palette[StitchColor.onSurfaceVariant],
+                  Semantics(
+                    onLongPressHint: 'Copy message',
+                    child: GestureDetector(
+                      onLongPress: () =>
+                          Clipboard.setData(ClipboardData(text: entry.text)),
+                      child: CustomPaint(
+                        painter: _BubblePainter(
+                          color: body,
+                          outline: isMine
+                              ? null
+                              : palette[StitchColor.outlineVariant],
+                          tail: !endsGroup
+                              ? null
+                              : isMine
+                              ? TextDirection.rtl
+                              : TextDirection.ltr,
+                        ),
+                        child: Padding(
+                          padding: const EdgeInsets.symmetric(
+                            horizontal: StitchSpace.lg,
+                            vertical: StitchSpace.md,
+                          ),
+                          child: Text(
+                            entry.text,
+                            style: StitchText.bodyMd.copyWith(
+                              color: foreground,
+                            ),
+                          ),
+                        ),
                       ),
                     ),
                   ),
-                Container(
-                  padding: const EdgeInsets.symmetric(
-                    horizontal: StitchSpace.lg,
-                    vertical: StitchSpace.md,
-                  ),
-                  decoration: BoxDecoration(
-                    color: isMine
-                        ? palette[StitchColor.primary]
-                        : (palette.brightness == Brightness.light
-                              ? palette[StitchColor.surfaceContainerLowest]
-                              : palette[StitchColor.surfaceContainer]),
-                    borderRadius: BorderRadius.only(
-                      topLeft: Radius.circular(isMine ? 16 : 6),
-                      topRight: Radius.circular(isMine ? 6 : 16),
-                      bottomLeft: const Radius.circular(16),
-                      bottomRight: const Radius.circular(16),
-                    ),
-                    border: isMine
-                        ? null
-                        : Border.all(
-                            color: palette[StitchColor.outlineVariant]
-                                .withValues(alpha: 0.6),
+                  if (entry.pending != null || endsGroup) ...[
+                    const SizedBox(height: StitchSpace.xs),
+                    Wrap(
+                      alignment: isMine
+                          ? WrapAlignment.end
+                          : WrapAlignment.start,
+                      crossAxisAlignment: WrapCrossAlignment.center,
+                      spacing: StitchSpace.sm,
+                      children: [
+                        Text(
+                          entry.pending == null
+                              ? '${_formatClockTime(entry.date)}${entry.message?.clientMessageId == null ? '' : ' · Sent'}'
+                              : entry.isFailed
+                              ? 'Failed to send'
+                              : 'Sending...',
+                          style: caption,
+                        ),
+                        if (onRetry != null)
+                          TextButton(
+                            style: TextButton.styleFrom(
+                              minimumSize: const Size(
+                                StitchSpace.touchTarget,
+                                StitchSpace.touchTarget,
+                              ),
+                              foregroundColor: palette[StitchColor.primary],
+                            ),
+                            onPressed: onRetry,
+                            child: const Text('Retry'),
                           ),
-                  ),
-                  child: Text(
-                    message.message,
-                    style: StitchText.bodyMd.copyWith(
-                      color: isMine
-                          ? palette[StitchColor.onPrimary]
-                          : palette[StitchColor.onSurface],
+                      ],
                     ),
-                  ),
-                ),
-                const SizedBox(height: StitchSpace.xs),
-                Padding(
-                  padding: const EdgeInsets.symmetric(
-                    horizontal: StitchSpace.xs,
-                  ),
-                  child: Text(
-                    _formatClockTime(message.createdAt),
-                    style: StitchText.caption.copyWith(
-                      color: palette[StitchColor.onSurfaceVariant],
-                    ),
-                  ),
-                ),
-              ],
+                  ],
+                ],
+              ),
             ),
           ),
         ],
@@ -471,91 +655,56 @@ class _MessageBubble extends StatelessWidget {
   }
 }
 
-class _PendingMessageBubble extends StatelessWidget {
-  const _PendingMessageBubble({required this.pending, required this.onRetry});
+class _BubblePainter extends CustomPainter {
+  const _BubblePainter({required this.color, this.outline, this.tail});
 
-  final PendingChatMessage pending;
-  final VoidCallback onRetry;
+  final Color color;
+  final Color? outline;
+  final TextDirection? tail;
 
   @override
-  Widget build(BuildContext context) {
-    final palette = StitchPalette.of(context);
-    final isFailed = pending.status == OutgoingDeliveryStatus.failed;
-    final maxBubbleWidth = MediaQuery.sizeOf(context).width * 0.78;
-
-    return Padding(
-      padding: const EdgeInsets.only(bottom: StitchSpace.md),
-      child: Row(
-        mainAxisAlignment: MainAxisAlignment.end,
-        children: [
-          ConstrainedBox(
-            constraints: BoxConstraints(maxWidth: maxBubbleWidth),
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.end,
-              children: [
-                Container(
-                  padding: const EdgeInsets.symmetric(
-                    horizontal: StitchSpace.lg,
-                    vertical: StitchSpace.md,
-                  ),
-                  decoration: BoxDecoration(
-                    color: isFailed
-                        ? palette[StitchColor.errorContainer]
-                        : palette[StitchColor.primary].withValues(alpha: 0.7),
-                    borderRadius: const BorderRadius.only(
-                      topLeft: Radius.circular(16),
-                      topRight: Radius.circular(6),
-                      bottomLeft: Radius.circular(16),
-                      bottomRight: Radius.circular(16),
-                    ),
-                  ),
-                  child: Text(
-                    pending.text,
-                    style: StitchText.bodyMd.copyWith(
-                      color: isFailed
-                          ? palette[StitchColor.onErrorContainer]
-                          : palette[StitchColor.onPrimary],
-                    ),
-                  ),
-                ),
-                const SizedBox(height: StitchSpace.xs),
-                Row(
-                  mainAxisSize: MainAxisSize.min,
-                  children: [
-                    Text(
-                      isFailed ? 'Failed to send' : 'Sending...',
-                      style: StitchText.caption.copyWith(
-                        color: isFailed
-                            ? palette[StitchColor.error]
-                            : palette[StitchColor.onSurfaceVariant],
-                      ),
-                    ),
-                    if (isFailed) ...[
-                      const SizedBox(width: StitchSpace.sm),
-                      TextButton(
-                        style: TextButton.styleFrom(
-                          padding: const EdgeInsets.symmetric(
-                            horizontal: StitchSpace.sm,
-                          ),
-                          minimumSize: const Size(
-                            StitchSpace.touchTarget,
-                            StitchSpace.touchTarget,
-                          ),
-                          foregroundColor: palette[StitchColor.primary],
-                        ),
-                        onPressed: onRetry,
-                        child: const Text('Retry'),
-                      ),
-                    ],
-                  ],
-                ),
-              ],
-            ),
-          ),
-        ],
-      ),
-    );
+  void paint(Canvas canvas, Size size) {
+    final radius = StitchRadius.lg.topLeft;
+    var path = Path()
+      ..addRRect(RRect.fromRectAndRadius(Offset.zero & size, radius));
+    final side = tail;
+    if (side != null) {
+      final edge = side == TextDirection.rtl ? size.width : 0.0;
+      final sign = side == TextDirection.rtl ? 1 : -1;
+      final tip = Path()
+        ..moveTo(edge - sign * StitchSpace.sm, size.height - StitchSpace.md)
+        ..quadraticBezierTo(
+          edge,
+          size.height - StitchSpace.sm,
+          edge + sign * StitchSpace.xs,
+          size.height,
+        )
+        ..quadraticBezierTo(
+          edge,
+          size.height,
+          edge - sign * StitchSpace.md,
+          size.height - StitchSpace.xs,
+        )
+        ..close();
+      path = Path.combine(PathOperation.union, path, tip);
+    }
+    canvas.drawPath(path, Paint()..color = color);
+    if (outline case final Color border) {
+      canvas.drawPath(
+        path,
+        Paint()
+          ..color = border
+          ..style = PaintingStyle.stroke
+          ..strokeWidth = StitchSpace.divider,
+      );
+    }
   }
+
+  @override
+  bool shouldRepaint(_BubblePainter oldDelegate) =>
+      color != oldDelegate.color ||
+      outline != oldDelegate.outline ||
+      tail != oldDelegate.tail;
 }
 
 class _ReadOnlyBanner extends StatelessWidget {
@@ -657,12 +806,15 @@ class _ComposerBar extends StatelessWidget {
           ),
           const SizedBox(height: StitchSpace.sm),
           Row(
+            crossAxisAlignment: CrossAxisAlignment.end,
             children: [
               Expanded(
                 child: TextField(
                   controller: controller,
-                  textInputAction: TextInputAction.send,
-                  onSubmitted: (_) => onSend(),
+                  minLines: 1,
+                  maxLines: 5,
+                  keyboardType: TextInputType.multiline,
+                  textInputAction: TextInputAction.newline,
                   style: StitchText.bodyMd.copyWith(
                     color: palette[StitchColor.onSurface],
                   ),
@@ -701,9 +853,7 @@ class _ComposerBar extends StatelessWidget {
                 ),
               ),
               const SizedBox(width: StitchSpace.sm),
-              Semantics(
-                button: true,
-                label: 'Send message',
+              TextFieldTapRegion(
                 child: Material(
                   color: palette[StitchColor.primary],
                   shape: const CircleBorder(),

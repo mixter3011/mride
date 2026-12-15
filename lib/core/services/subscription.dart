@@ -237,12 +237,16 @@ class SubscriptionService {
 
   Future<ChatMessage> sendSubscriptionMessage(
     int subscriptionId,
-    String message,
-  ) async {
+    String message, {
+    String? clientMessageId,
+  }) async {
     try {
       final response = await _client.post(
         '/subscription/$subscriptionId/chat/send',
-        data: {'message': message},
+        data: {
+          'message': message,
+          if (clientMessageId != null) 'client_msg_id': clientMessageId,
+        },
       );
 
       if (response.statusCode == 200) {
