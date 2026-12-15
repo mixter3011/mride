@@ -2,7 +2,7 @@ import 'dart:async';
 import 'package:flutter_bloc/flutter_bloc.dart';
 import 'package:mride/core/services/chat_service.dart';
 import 'package:mride/core/services/subscription.dart';
-import 'package:mride/core/services/websocket.dart';
+import 'package:mride/core/services/realtime_service.dart';
 
 enum OutgoingDeliveryStatus { sending, failed }
 
@@ -109,9 +109,11 @@ class ChatRoomsError extends ChatState {
 
 class ChatCubit extends Cubit<ChatState> {
   final ChatService _chatService;
-  final WebSocketService? _webSocketService;
   final SubscriptionService _subscriptionService;
-  StreamSubscription<Map<String, dynamic>>? _wsSub;
+  final _subscriptions = <StreamSubscription<dynamic>>[];
+  final _incoming = <ChatMessage>[];
+  Timer? _roomsDebounce;
+  int _roomsRequest = 0;
   int? _currentRideId;
   bool _currentIsSubscription = false;
   int _localMessageCounter = 0;
@@ -120,41 +122,65 @@ class ChatCubit extends Cubit<ChatState> {
 
   ChatCubit(
     this._chatService,
-    this._webSocketService,
+    RealtimeService? realtime,
     this._subscriptionService,
   ) : super(ChatInitial()) {
-    _setupWebSocketListener();
+    if (realtime == null) return;
+    _subscriptions.addAll([
+      realtime.chatMessage.listen(_receiveMessage),
+      realtime.chatRoomsChanged.listen((_) => _scheduleRoomRefresh()),
+      realtime.unreadCounts.listen((count) {
+        if (count.chatUnread != null) _scheduleRoomRefresh();
+      }),
+      realtime.resync.listen((_) {
+        if (_currentRideId == null) {
+          _scheduleRoomRefresh();
+        } else {
+          unawaited(refreshChat());
+        }
+      }),
+    ]);
   }
 
-  void _setupWebSocketListener() {
-    _wsSub = _webSocketService?.messageStream?.listen((wsMessage) {
-      if (wsMessage['type'] == 'chat_message' && state is ChatLoaded) {
-        final currentState = state as ChatLoaded;
-        final newMessage = ChatMessage.fromJson(wsMessage['data']);
-
-        if (newMessage.rideId == currentState.rideId) {
-          final alreadyExists = currentState.messages.any(
-            (m) => m.id == newMessage.id,
-          );
-          if (!alreadyExists) {
-            emit(
-              currentState.copyWith(
-                messages: [...currentState.messages, newMessage],
-              ),
-            );
-          }
-        }
+  void _receiveMessage(RealtimeChat event) {
+    if (_currentRideId == null) {
+      _scheduleRoomRefresh();
+      return;
+    }
+    if (event.chatId != _currentRideId ||
+        (event.kind == ChatKind.subscription) != _currentIsSubscription) {
+      return;
+    }
+    final current = state;
+    if (current is ChatLoaded) {
+      if (current.messages.any((message) => message.id == event.message.id)) {
+        return;
       }
+      emit(current.copyWith(messages: [...current.messages, event.message]));
+    } else if (current is ChatLoading) {
+      _incoming.add(event.message);
+    }
+  }
 
-      if (wsMessage['type'] == 'chat_room_update' ||
-          wsMessage['type'] == 'subscription_chat_message') {
-        if (state is ChatRoomsLoaded || state is ChatRoomsLoading) {
-          loadChatRooms();
-        } else {
-          _updateChatRoomsInBackground();
-        }
-      }
+  void _scheduleRoomRefresh() {
+    if (_currentRideId != null) return;
+    _roomsDebounce?.cancel();
+    _roomsDebounce = Timer(const Duration(milliseconds: 150), () {
+      unawaited(loadChatRooms(background: true));
     });
+  }
+
+  List<ChatMessage> _mergeMessages(List<ChatMessage> loaded) {
+    final current = state;
+    final byId = {
+      if (current is ChatLoaded)
+        for (final message in current.messages) message.id: message,
+      for (final message in loaded) message.id: message,
+      for (final message in _incoming) message.id: message,
+    };
+    _incoming.clear();
+    return byId.values.toList()
+      ..sort((a, b) => a.createdAt.compareTo(b.createdAt));
   }
 
   Future<void> _updateChatRoomsInBackground() async {
@@ -197,12 +223,14 @@ class ChatCubit extends Cubit<ChatState> {
     return {'active': activeChats, 'expired': expiredChats};
   }
 
-  Future<void> loadChatRooms() async {
+  Future<void> loadChatRooms({bool background = false}) async {
+    final request = ++_roomsRequest;
     try {
-      emit(ChatRoomsLoading());
+      if (!background || state is! ChatRoomsLoaded) emit(ChatRoomsLoading());
 
       final unified = await _loadUnifiedChatRooms();
 
+      if (isClosed || request != _roomsRequest) return;
       _activeChatRooms = unified['active']!;
       _expiredChatRooms = unified['expired']!;
 
@@ -215,7 +243,9 @@ class ChatCubit extends Cubit<ChatState> {
         );
       }
     } catch (e) {
-      if (!isClosed) {
+      if (!isClosed &&
+          request == _roomsRequest &&
+          (!background || state is! ChatRoomsLoaded)) {
         emit(ChatRoomsError(_friendlyError(e)));
       }
     }
@@ -239,9 +269,16 @@ class ChatCubit extends Cubit<ChatState> {
     return null;
   }
 
-  Future<void> loadChatHistory(int rideId, {UnifiedChatRoom? roomInfo}) async {
+  Future<void> loadChatHistory(
+    int rideId, {
+    UnifiedChatRoom? roomInfo,
+    bool background = false,
+  }) async {
     try {
-      emit(ChatLoading());
+      if (!background || state is! ChatLoaded) {
+        _incoming.clear();
+        emit(ChatLoading());
+      }
       _currentRideId = rideId;
       _currentIsSubscription = false;
 
@@ -255,7 +292,10 @@ class ChatCubit extends Cubit<ChatState> {
       if (!isClosed) {
         emit(
           ChatLoaded(
-            messages: response.messages,
+            messages: _mergeMessages(response.messages),
+            pendingMessages: state is ChatLoaded
+                ? (state as ChatLoaded).pendingMessages
+                : const [],
             rideId: rideId,
             canSend: canSendResp.canSend,
             readOnlyReason: canSendResp.canSend
@@ -268,7 +308,7 @@ class ChatCubit extends Cubit<ChatState> {
         );
       }
     } catch (e) {
-      if (!isClosed) {
+      if (!isClosed && (!background || state is! ChatLoaded)) {
         emit(ChatError(_friendlyError(e)));
       }
     }
@@ -277,9 +317,13 @@ class ChatCubit extends Cubit<ChatState> {
   Future<void> loadSubscriptionChatHistory(
     int subscriptionId, {
     UnifiedChatRoom? roomInfo,
+    bool background = false,
   }) async {
     try {
-      emit(ChatLoading());
+      if (!background || state is! ChatLoaded) {
+        _incoming.clear();
+        emit(ChatLoading());
+      }
       _currentRideId = subscriptionId;
       _currentIsSubscription = true;
 
@@ -294,7 +338,10 @@ class ChatCubit extends Cubit<ChatState> {
       if (!isClosed) {
         emit(
           ChatLoaded(
-            messages: response.messages,
+            messages: _mergeMessages(response.messages),
+            pendingMessages: state is ChatLoaded
+                ? (state as ChatLoaded).pendingMessages
+                : const [],
             rideId: subscriptionId,
             canSend: true,
             roomInfo: resolvedRoom,
@@ -302,7 +349,7 @@ class ChatCubit extends Cubit<ChatState> {
         );
       }
     } catch (e) {
-      if (!isClosed) {
+      if (!isClosed && (!background || state is! ChatLoaded)) {
         emit(ChatError(_friendlyError(e)));
       }
     }
@@ -413,9 +460,9 @@ class ChatCubit extends Cubit<ChatState> {
   Future<void> refreshChat() async {
     if (_currentRideId != null) {
       if (_currentIsSubscription) {
-        await loadSubscriptionChatHistory(_currentRideId!);
+        await loadSubscriptionChatHistory(_currentRideId!, background: true);
       } else {
-        await loadChatHistory(_currentRideId!);
+        await loadChatHistory(_currentRideId!, background: true);
       }
     }
   }
@@ -437,7 +484,10 @@ class ChatCubit extends Cubit<ChatState> {
 
   @override
   Future<void> close() async {
-    await _wsSub?.cancel();
+    _roomsDebounce?.cancel();
+    await Future.wait(
+      _subscriptions.map((subscription) => subscription.cancel()),
+    );
     _currentRideId = null;
     _activeChatRooms = null;
     _expiredChatRooms = null;

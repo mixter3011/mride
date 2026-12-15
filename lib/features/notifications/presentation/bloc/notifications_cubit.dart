@@ -1,6 +1,6 @@
 import 'dart:async';
 import 'package:flutter_bloc/flutter_bloc.dart';
-import 'package:mride/core/services/websocket.dart';
+import 'package:mride/core/services/realtime_service.dart';
 import 'package:mride/features/notifications/domain/entities/notification_entity.dart';
 import 'package:mride/features/notifications/domain/repositories/notification_repository.dart';
 
@@ -8,38 +8,63 @@ part 'notifications_state.dart';
 
 class NotificationsCubit extends Cubit<NotificationsState> {
   final NotificationRepository _repository;
-  final WebSocketService? _webSocketService;
-  StreamSubscription<Map<String, dynamic>>? _wsSub;
+  final _subscriptions = <StreamSubscription<dynamic>>[];
+  int _loadRequest = 0;
+  int _unreadRevision = 0;
+  int? _liveUnread;
 
-  NotificationsCubit(this._repository, {WebSocketService? webSocketService})
-    : _webSocketService = webSocketService,
-      super(NotificationsInitial()) {
-    _listenToWebSocket();
+  NotificationsCubit(this._repository, {RealtimeService? realtime})
+    : super(NotificationsInitial()) {
+    if (realtime == null) return;
+    _subscriptions.addAll([
+      realtime.notification.listen((event) {
+        _applyUnread(event.unreadCount);
+        unawaited(loadNotifications(background: true));
+      }),
+      realtime.unreadCounts.listen(
+        (event) => _applyUnread(event.notifications),
+      ),
+      realtime.resync.listen((_) => loadNotifications(background: true)),
+    ]);
   }
 
-  void _listenToWebSocket() {
-    _wsSub = _webSocketService?.messageStream?.listen((message) {
-      if (message['type'] == 'notification') {
-        loadNotifications();
-      }
-    });
+  void _applyUnread(int? count) {
+    ++_unreadRevision;
+    _liveUnread = count;
+    final current = state;
+    if (count != null && current is NotificationsLoaded && !isClosed) {
+      emit(
+        NotificationsLoaded(
+          notifications: current.notifications,
+          unreadCount: count,
+        ),
+      );
+    }
   }
 
-  Future<void> loadNotifications() async {
-    emit(NotificationsLoading());
+  Future<void> loadNotifications({bool background = false}) async {
+    final request = ++_loadRequest;
+    final revision = _unreadRevision;
+    if (!background || state is! NotificationsLoaded) {
+      emit(NotificationsLoading());
+    }
     try {
       final notifications = await _repository.getNotifications();
       final unreadCount = await _repository.getUnreadCount();
-      if (!isClosed) {
+      if (!isClosed && request == _loadRequest) {
         emit(
           NotificationsLoaded(
             notifications: notifications,
-            unreadCount: unreadCount,
+            unreadCount: (background || revision != _unreadRevision)
+                ? _liveUnread ?? unreadCount
+                : unreadCount,
           ),
         );
       }
     } catch (e) {
-      if (!isClosed) {
+      if (!isClosed &&
+          request == _loadRequest &&
+          (!background || state is! NotificationsLoaded)) {
         emit(NotificationsError(_friendlyError(e)));
       }
     }
@@ -154,7 +179,9 @@ class NotificationsCubit extends Cubit<NotificationsState> {
 
   @override
   Future<void> close() async {
-    await _wsSub?.cancel();
+    await Future.wait(
+      _subscriptions.map((subscription) => subscription.cancel()),
+    );
     return super.close();
   }
 }

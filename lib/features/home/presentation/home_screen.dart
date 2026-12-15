@@ -14,6 +14,7 @@ import 'package:mride/features/home/presentation/home_car_markers.dart';
 import 'package:mride/features/home/presentation/home_ride_items.dart';
 import 'package:mride/features/location_search/domain/place_item.dart';
 import 'package:mride/features/rides/presentation/components/ride_offer_form.dart';
+import 'package:mride/shared/navigation/app_shell.dart';
 import 'package:mride/shared/router/app_router.dart';
 import 'package:mride/shared/themes/shad_theme.dart';
 import 'package:mride/shared/widgets/stitch_components.dart';
@@ -40,20 +41,31 @@ class _HomeScreenState extends State<HomeScreen> {
   bool _offerPreviewIsFallback = false;
   String _lastMarkerSignature = '';
   Timer? _pulseTimer;
+  Timer? _ridesPoll;
   int _pulseStep = 0;
 
   @override
   void initState() {
     super.initState();
     final homeCubit = BlocProvider.of<HomeCubit>(context);
-    if (homeCubit.state is! HomeLoaded) {
+    if (homeCubit.state is HomeInitial) {
       homeCubit.loadUserProfile();
     }
+    _ridesPoll = Timer.periodic(const Duration(seconds: 30), (_) {
+      final lifecycle = WidgetsBinding.instance.lifecycleState;
+      if (mounted &&
+          (lifecycle == null || lifecycle == AppLifecycleState.resumed) &&
+          ModalRoute.of(context)?.isCurrent != false &&
+          AppMenuScope.visibleOf(context)) {
+        unawaited(homeCubit.refreshRides());
+      }
+    });
   }
 
   @override
   void dispose() {
     _pulseTimer?.cancel();
+    _ridesPoll?.cancel();
     _markerRenderer.clearCache();
     super.dispose();
   }
@@ -495,6 +507,7 @@ class _HomeScreenState extends State<HomeScreen> {
           },
           onOfferRide: () => context.read<ToggleCubit>().switchToOffer(),
           onRetry: () => context.read<HomeCubit>().refreshRides(),
+          onRefresh: context.read<HomeCubit>().refreshRides,
           onClearSearch: () => context.read<HomeCubit>().clearSearch(),
         ),
       ],

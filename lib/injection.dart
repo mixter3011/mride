@@ -17,6 +17,7 @@ import 'package:mride/features/location_search/presentation/bloc/location_search
 import 'package:mride/features/history/presentation/bloc/history_cubit.dart';
 import 'package:mride/features/history/presentation/bloc/history_toggle_cubit.dart';
 
+import 'package:mride/core/services/realtime_service.dart';
 import 'package:mride/core/services/websocket.dart';
 import 'package:mride/features/notifications/data/datasources/notification_local_datasource.dart';
 import 'package:mride/features/notifications/data/repositories/notification_repository_impl.dart';
@@ -76,6 +77,10 @@ Future<void> setupDependencies() async {
   );
 
   getIt.registerLazySingleton<WebSocketService>(() => WebSocketService());
+  getIt.registerLazySingleton<RealtimeService>(
+    () => RealtimeService(getIt<WebSocketService>()),
+    dispose: (service) => service.close(),
+  );
 
   getIt.registerLazySingleton<NotificationLocalDataSource>(
     () => NotificationLocalDataSource(),
@@ -101,6 +106,7 @@ Future<void> setupDependencies() async {
       getIt<UserRepository>(),
       getIt<RideService>(),
       getIt<NotificationRepository>(),
+      realtime: getIt<RealtimeService>(),
       locationService: getIt<GoogleMapsLocationService>(),
       routeCache: getIt<RoutePolylineCache>(),
     ),
@@ -115,19 +121,25 @@ Future<void> setupDependencies() async {
     ),
   );
 
-  getIt.registerFactory<HistoryCubit>(() => HistoryCubit(getIt<RideService>()));
+  getIt.registerFactory<HistoryCubit>(
+    () =>
+        HistoryCubit(getIt<RideService>(), realtime: getIt<RealtimeService>()),
+  );
 
   getIt.registerFactory<HistoryToggleCubit>(() => HistoryToggleCubit());
 
   getIt.registerFactory<NotificationsCubit>(
     () => NotificationsCubit(
       getIt<NotificationRepository>(),
-      webSocketService: getIt<WebSocketService>(),
+      realtime: getIt<RealtimeService>(),
     ),
   );
 
   getIt.registerLazySingleton<NotificationBadgeCubit>(
-    () => NotificationBadgeCubit(getIt<NotificationRepository>()),
+    () => NotificationBadgeCubit(
+      getIt<NotificationRepository>(),
+      realtime: getIt<RealtimeService>(),
+    ),
   );
 
   getIt.registerFactory<SettingsCubit>(
@@ -145,7 +157,7 @@ Future<void> setupDependencies() async {
   getIt.registerFactory<ChatCubit>(
     () => ChatCubit(
       getIt<ChatService>(),
-      getIt<WebSocketService>(),
+      getIt<RealtimeService>(),
       getIt<SubscriptionService>(),
     ),
   );

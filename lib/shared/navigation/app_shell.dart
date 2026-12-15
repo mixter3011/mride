@@ -1,6 +1,9 @@
+import 'dart:async';
+
 import 'package:flutter/material.dart';
 import 'package:flutter_bloc/flutter_bloc.dart';
 import 'package:go_router/go_router.dart';
+import 'package:mride/core/services/realtime_service.dart';
 import 'package:mride/shared/navigation/chat_badge_cubit.dart';
 import 'package:mride/shared/navigation/notification_badge_cubit.dart';
 import 'package:mride/shared/themes/shad_theme.dart';
@@ -39,6 +42,7 @@ class AppShell extends StatefulWidget {
     required this.child,
     required this.badgeCubit,
     this.routeObserver,
+    this.realtime,
     this.onTabSelected,
   });
 
@@ -46,6 +50,7 @@ class AppShell extends StatefulWidget {
   final Widget child;
   final NotificationBadgeCubit badgeCubit;
   final RouteObserver<ModalRoute<dynamic>>? routeObserver;
+  final RealtimeService? realtime;
   final ValueChanged<AppTab>? onTabSelected;
 
   @override
@@ -60,6 +65,7 @@ class _AppShellState extends State<AppShell>
   void initState() {
     super.initState();
     WidgetsBinding.instance.addObserver(this);
+    unawaited(widget.realtime?.start());
     widget.badgeCubit.refresh();
     _refreshChatBadge();
   }
@@ -127,7 +133,11 @@ class _AppShellState extends State<AppShell>
           onSelected: _selectMenuDestination,
         ),
         drawerEnableOpenDragGesture: false,
-        body: AppMenuScope(openMenu: _openMenu, child: widget.child),
+        body: AppMenuScope(
+          openMenu: _openMenu,
+          isVisible: ModalRoute.isCurrentOf(context) != false,
+          child: widget.child,
+        ),
         bottomNavigationBar: Builder(
           builder: (context) => AppBottomNav(
             selected: selectedTab,
@@ -141,16 +151,25 @@ class _AppShellState extends State<AppShell>
 }
 
 class AppMenuScope extends InheritedWidget {
-  const AppMenuScope({super.key, required this.openMenu, required super.child});
+  const AppMenuScope({
+    super.key,
+    required this.openMenu,
+    this.isVisible = true,
+    required super.child,
+  });
 
   final VoidCallback openMenu;
+  final bool isVisible;
+
+  static bool visibleOf(BuildContext context) =>
+      context.getInheritedWidgetOfExactType<AppMenuScope>()?.isVisible ?? true;
 
   static VoidCallback? maybeOpenMenuOf(BuildContext context) =>
       context.dependOnInheritedWidgetOfExactType<AppMenuScope>()?.openMenu;
 
   @override
   bool updateShouldNotify(AppMenuScope oldWidget) =>
-      openMenu != oldWidget.openMenu;
+      openMenu != oldWidget.openMenu || isVisible != oldWidget.isVisible;
 }
 
 class _AppMenu extends StatelessWidget {

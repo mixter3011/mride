@@ -24,6 +24,8 @@ class WebSocketService {
   WebSocketChannel? _channel;
   StreamController<Map<String, dynamic>>? _messageController;
   StreamSubscription<dynamic>? _streamSubscription;
+  final _reconnections = StreamController<void>.broadcast();
+  bool _hasConnected = false;
   Timer? _reconnectTimer;
   Timer? _heartbeatTimer;
   Future<void>? _connecting;
@@ -49,6 +51,8 @@ class WebSocketService {
   Stream<Map<String, dynamic>>? get messageStream =>
       (_messageController ??= StreamController.broadcast()).stream;
 
+  Stream<void> get reconnections => _reconnections.stream;
+
   bool get isConnected => _isConnected;
 
   Future<void> connect() {
@@ -72,9 +76,8 @@ class WebSocketService {
       final token = await _client.getToken();
       if (token == null || !_canReconnect(generation)) return;
 
-      final opening = _connector(Uri.parse(wsUrl), {
-        'Authorization': 'Bearer $token',
-      });
+      final uri = Uri.parse(wsUrl).replace(queryParameters: {'events': 'v2'});
+      final opening = _connector(uri, {'Authorization': 'Bearer $token'});
       channel = opening;
       _channel = opening;
       _streamSubscription = opening.stream.listen(
@@ -88,6 +91,8 @@ class WebSocketService {
       _isConnected = true;
       _reconnectAttempts = 0;
       _startHeartbeat();
+      if (_hasConnected) _reconnections.add(null);
+      _hasConnected = true;
     } catch (_) {
       if (channel != null && identical(_channel, channel)) {
         _closeCurrentSocket();
@@ -210,6 +215,7 @@ class WebSocketService {
 
   void disconnect() {
     _generation++;
+    _hasConnected = false;
     disableReconnection();
     _connecting = null;
     _recovering = false;

@@ -4,6 +4,7 @@ import 'package:flutter_bloc/flutter_bloc.dart';
 import 'package:go_router/go_router.dart';
 import 'package:mride/core/services/chat_service.dart';
 import 'package:mride/core/services/location.dart';
+import 'package:mride/core/services/realtime_service.dart';
 import 'package:mride/core/services/ride.dart';
 import 'package:mride/core/services/route_polyline_cache.dart';
 import 'package:mride/core/services/subscription.dart';
@@ -41,8 +42,11 @@ class AppRouter {
   static const String locationSearch = '/location-search';
 
   static final GoRouter router = createRouter(
-    createChatBadge: () =>
-        ChatBadgeCubit(getIt<ChatService>(), getIt<SubscriptionService>()),
+    createChatBadge: () => ChatBadgeCubit(
+      getIt<ChatService>(),
+      getIt<SubscriptionService>(),
+      realtime: getIt<RealtimeService>(),
+    ),
   );
 
   static GoRouter createRouter({
@@ -119,6 +123,9 @@ class AppRouter {
               location: state.uri.path,
               badgeCubit: badgeCubit ?? getIt<NotificationBadgeCubit>(),
               routeObserver: shellObserver,
+              realtime: getIt.isRegistered<RealtimeService>()
+                  ? getIt<RealtimeService>()
+                  : null,
               child: child,
             );
             if (createChatBadge == null) return shell;

@@ -1,4 +1,6 @@
+import 'dart:async';
 import 'package:flutter_bloc/flutter_bloc.dart';
+import 'package:mride/core/services/realtime_service.dart';
 import 'package:mride/core/services/ride.dart';
 import 'package:mride/features/home/domain/repositories/user_repository.dart';
 import 'package:mride/injection.dart';
@@ -105,10 +107,26 @@ class HistoryError extends HistoryState {
 class HistoryCubit extends Cubit<HistoryState> {
   final RideService _rideService;
   final UserRepository _userRepository;
+  final _realtimeSubscriptions = <StreamSubscription<void>>[];
 
-  HistoryCubit(this._rideService, {UserRepository? userRepository})
-    : _userRepository = userRepository ?? getIt<UserRepository>(),
-      super(HistoryInitial());
+  HistoryCubit(
+    this._rideService, {
+    UserRepository? userRepository,
+    RealtimeService? realtime,
+  }) : _userRepository = userRepository ?? getIt<UserRepository>(),
+       super(HistoryInitial()) {
+    if (realtime != null) {
+      _realtimeSubscriptions.add(
+        realtime.rideRefresh.listen((_) => loadMyRides()),
+      );
+      _realtimeSubscriptions.add(realtime.resync.listen((_) => loadMyRides()));
+    }
+  }
+
+  @override
+  void emit(HistoryState state) {
+    if (!isClosed) super.emit(state);
+  }
 
   Future<void> loadMyRides({MyRidesTab? preserveTab}) async {
     final current = state;
@@ -305,5 +323,13 @@ class HistoryCubit extends Cubit<HistoryState> {
       return 'You are offline. Reconnect to book or message.';
     }
     return 'Could not load your rides right now. Please try again.';
+  }
+
+  @override
+  Future<void> close() async {
+    await Future.wait(
+      _realtimeSubscriptions.map((subscription) => subscription.cancel()),
+    );
+    return super.close();
   }
 }

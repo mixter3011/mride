@@ -18,6 +18,7 @@ class NearbyRidesSheet extends StatefulWidget {
     required this.onDetails,
     required this.onOfferRide,
     required this.onRetry,
+    this.onRefresh,
     required this.onClearSearch,
   });
 
@@ -32,6 +33,7 @@ class NearbyRidesSheet extends StatefulWidget {
   final ValueChanged<HomeRideItem> onDetails;
   final VoidCallback onOfferRide;
   final VoidCallback onRetry;
+  final RefreshCallback? onRefresh;
   final VoidCallback onClearSearch;
 
   @override
@@ -107,101 +109,105 @@ class _NearbyRidesSheetState extends State<NearbyRidesSheet> {
               ),
             ],
           ),
-          child: ListView(
-            controller: scrollController,
-            padding: const EdgeInsets.fromLTRB(
-              StitchSpace.lg,
-              StitchSpace.sm,
-              StitchSpace.lg,
-              StitchSpace.xl,
-            ),
-            children: [
-              Center(
-                child: Container(
-                  width: StitchSpace.xxl,
-                  height: StitchSpace.xs,
-                  decoration: BoxDecoration(
-                    color: palette[StitchColor.outlineVariant],
-                    borderRadius: StitchRadius.full,
+          child: RefreshIndicator(
+            onRefresh: widget.onRefresh ?? () async => onRetry(),
+            child: ListView(
+              controller: scrollController,
+              physics: const AlwaysScrollableScrollPhysics(),
+              padding: const EdgeInsets.fromLTRB(
+                StitchSpace.lg,
+                StitchSpace.sm,
+                StitchSpace.lg,
+                StitchSpace.xl,
+              ),
+              children: [
+                Center(
+                  child: Container(
+                    width: StitchSpace.xxl,
+                    height: StitchSpace.xs,
+                    decoration: BoxDecoration(
+                      color: palette[StitchColor.outlineVariant],
+                      borderRadius: StitchRadius.full,
+                    ),
                   ),
                 ),
-              ),
-              const SizedBox(height: StitchSpace.md),
-              Row(
-                children: [
-                  Expanded(
-                    child: Semantics(
-                      header: true,
-                      child: Text(
-                        title,
-                        style: StitchText.titleLg.copyWith(
-                          color: palette[StitchColor.onSurface],
+                const SizedBox(height: StitchSpace.md),
+                Row(
+                  children: [
+                    Expanded(
+                      child: Semantics(
+                        header: true,
+                        child: Text(
+                          title,
+                          style: StitchText.titleLg.copyWith(
+                            color: palette[StitchColor.onSurface],
+                          ),
                         ),
                       ),
                     ),
+                    if (isSearchMode)
+                      TextButton(
+                        style: TextButton.styleFrom(
+                          minimumSize: const Size(
+                            StitchSpace.touchTarget,
+                            StitchSpace.touchTarget,
+                          ),
+                        ),
+                        onPressed: onClearSearch,
+                        child: const Text('Clear search'),
+                      )
+                    else if (!isLoading)
+                      IconButton(
+                        tooltip: 'Refresh rides',
+                        constraints: const BoxConstraints.tightFor(
+                          width: StitchSpace.touchTarget,
+                          height: StitchSpace.touchTarget,
+                        ),
+                        onPressed: widget.isRefreshing ? null : onRetry,
+                        icon: const Icon(Icons.refresh_rounded),
+                      ),
+                  ],
+                ),
+                if (refreshFailed && !isLoading) ...[
+                  const SizedBox(height: StitchSpace.sm),
+                  _RefreshFailedBanner(
+                    onRetry: widget.isRefreshing ? null : onRetry,
                   ),
-                  if (isSearchMode)
-                    TextButton(
-                      style: TextButton.styleFrom(
-                        minimumSize: const Size(
-                          StitchSpace.touchTarget,
-                          StitchSpace.touchTarget,
-                        ),
-                      ),
-                      onPressed: onClearSearch,
-                      child: const Text('Clear search'),
-                    )
-                  else if (!isLoading)
-                    IconButton(
-                      tooltip: 'Refresh rides',
-                      constraints: const BoxConstraints.tightFor(
-                        width: StitchSpace.touchTarget,
-                        height: StitchSpace.touchTarget,
-                      ),
-                      onPressed: widget.isRefreshing ? null : onRetry,
-                      icon: const Icon(Icons.refresh_rounded),
-                    ),
                 ],
-              ),
-              if (refreshFailed && !isLoading) ...[
-                const SizedBox(height: StitchSpace.sm),
-                _RefreshFailedBanner(
-                  onRetry: widget.isRefreshing ? null : onRetry,
-                ),
+                const SizedBox(height: StitchSpace.md),
+                if (isLoading)
+                  for (var i = 0; i < 2; i++) ...[
+                    SkeletonBox(
+                      height: 124,
+                      semanticLabel: i == 0 ? 'Loading nearby rides' : null,
+                    ),
+                    const SizedBox(height: StitchSpace.md),
+                  ]
+                else if (items.isEmpty)
+                  EmptyState(
+                    title: isSearchMode
+                        ? 'No rides match your search'
+                        : 'No rides nearby right now',
+                    message: isSearchMode
+                        ? 'Try a different pickup or destination, or offer your own ride.'
+                        : 'Offer a ride to share your commute with colleagues.',
+                    actionLabel: 'Offer a ride',
+                    onAction: onOfferRide,
+                  )
+                else
+                  for (final item in items) ...[
+                    HomeRideCard(
+                      key: _keyFor(item.id),
+                      item: item,
+                      selected: item.id == selectedRideId,
+                      onTap: () => onSelect(item),
+                      onJoin: () => onJoin(item),
+                      onDetails: () => onDetails(item),
+                    ),
+                    const SizedBox(height: StitchSpace.md),
+                  ],
               ],
-              const SizedBox(height: StitchSpace.md),
-              if (isLoading)
-                for (var i = 0; i < 2; i++) ...[
-                  SkeletonBox(
-                    height: 124,
-                    semanticLabel: i == 0 ? 'Loading nearby rides' : null,
-                  ),
-                  const SizedBox(height: StitchSpace.md),
-                ]
-              else if (items.isEmpty)
-                EmptyState(
-                  title: isSearchMode
-                      ? 'No rides match your search'
-                      : 'No rides nearby right now',
-                  message: isSearchMode
-                      ? 'Try a different pickup or destination, or offer your own ride.'
-                      : 'Offer a ride to share your commute with colleagues.',
-                  actionLabel: 'Offer a ride',
-                  onAction: onOfferRide,
-                )
-              else
-                for (final item in items) ...[
-                  HomeRideCard(
-                    key: _keyFor(item.id),
-                    item: item,
-                    selected: item.id == selectedRideId,
-                    onTap: () => onSelect(item),
-                    onJoin: () => onJoin(item),
-                    onDetails: () => onDetails(item),
-                  ),
-                  const SizedBox(height: StitchSpace.md),
-                ],
-            ],
+            ),
           ),
         );
       },

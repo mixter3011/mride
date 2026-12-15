@@ -1,9 +1,11 @@
+import 'dart:async';
 import 'dart:math' as math;
 
 import 'package:flutter/material.dart';
 import 'package:flutter_bloc/flutter_bloc.dart';
 import 'package:google_maps_flutter/google_maps_flutter.dart';
 import 'package:mride/core/services/location.dart';
+import 'package:mride/core/services/realtime_service.dart';
 import 'package:mride/core/services/ride.dart';
 import 'package:mride/core/services/route_polyline_cache.dart';
 import 'package:mride/features/home/domain/entities/user_entity.dart';
@@ -24,6 +26,7 @@ class HomeCubit extends Cubit<HomeState> {
   int _unreadNotificationCount = 0;
   int _routeRequestToken = 0;
   int _ridesRefreshRequest = 0;
+  final _realtimeSubscriptions = <StreamSubscription<void>>[];
 
   int get unreadNotificationCount => _unreadNotificationCount;
 
@@ -31,6 +34,7 @@ class HomeCubit extends Cubit<HomeState> {
     this._userRepository,
     this._rideService,
     this._notificationRepository, {
+    RealtimeService? realtime,
     GoogleMapsLocationService? locationService,
     RoutePolylineCache? routeCache,
   }) : _locationService = locationService,
@@ -39,7 +43,14 @@ class HomeCubit extends Cubit<HomeState> {
            (locationService == null
                ? null
                : RoutePolylineCache(fetcher: locationService.getRoutePoints)),
-       super(HomeInitial());
+       super(HomeInitial()) {
+    if (realtime != null) {
+      _realtimeSubscriptions.add(
+        realtime.rideRefresh.listen((_) => refreshRides()),
+      );
+      _realtimeSubscriptions.add(realtime.resync.listen((_) => refreshRides()));
+    }
+  }
 
   GoogleMapController? get mapController => _mapController;
 
@@ -541,5 +552,13 @@ class HomeCubit extends Cubit<HomeState> {
         100.0,
       ),
     );
+  }
+
+  @override
+  Future<void> close() async {
+    await Future.wait(
+      _realtimeSubscriptions.map((subscription) => subscription.cancel()),
+    );
+    return super.close();
   }
 }

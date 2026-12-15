@@ -23,49 +23,11 @@ class NotificationRepositoryImpl implements NotificationRepository {
 
     final notificationList = notifications
         .whereType<Map<String, dynamic>>()
-        .map(_parseNotification)
+        .map(NotificationEntity.fromJson)
         .toList(growable: false);
 
     await cacheNotifications(notificationList);
     return notificationList;
-  }
-
-  NotificationEntity _parseNotification(Map<String, dynamic> json) {
-    final rawTimestamp = json['created_at'] as String?;
-    final parsedTimestamp = rawTimestamp == null
-        ? null
-        : DateTime.tryParse(rawTimestamp);
-    final timestampUnknown =
-        json['timestamp_unknown'] == true || parsedTimestamp == null;
-
-    final rawMetadata = json['metadata'];
-    final rawData = json['data'];
-    Map<String, dynamic>? metadata;
-    if (rawMetadata is Map<String, dynamic>) {
-      metadata = rawMetadata;
-    } else if (rawData is Map<String, dynamic>) {
-      metadata = rawData;
-    }
-
-    final groupedIds = (json['grouped_ids'] as List<dynamic>? ?? const [])
-        .map((id) => id.toString())
-        .where((id) => id.isNotEmpty)
-        .toList(growable: false);
-
-    return NotificationEntity(
-      id: json['id'].toString(),
-      title: (json['title'] as String?) ?? '',
-      message: (json['message'] as String?) ?? '',
-      type: (json['type'] as String?) ?? '',
-      isRead: json['read'] == true,
-      createdAt:
-          parsedTimestamp ??
-          DateTime.fromMillisecondsSinceEpoch(0, isUtc: true),
-      metadata: metadata,
-      deepLink: json['deep_link'] as String?,
-      groupedIds: groupedIds,
-      timestampUnknown: timestampUnknown,
-    );
   }
 
   @override

@@ -78,7 +78,7 @@ void main() {
       final second = _Socket();
       final reconnected = Completer<void>();
       final service = WebSocketService.test(client, (uri, headers) {
-        expect(uri.query, isEmpty);
+        expect(uri.queryParameters, {'events': 'v2'});
         tokens.add(headers['Authorization']);
         if (tokens.length == 1) return first;
         reconnected.complete();
@@ -89,8 +89,10 @@ void main() {
       expect(service.isConnected, isTrue);
 
       final message = service.messageStream!.first;
+      final resync = service.reconnections.first;
       await first.expire();
       await reconnected.future;
+      await resync;
       second.send({'type': 'test', 'value': 42});
       expect(await message, {'type': 'test', 'value': 42});
       expect(tokens, ['Bearer original-access', 'Bearer replaced-access']);

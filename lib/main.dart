@@ -7,6 +7,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter_bloc/flutter_bloc.dart';
 import 'package:flutter_dotenv/flutter_dotenv.dart';
 import 'package:google_sign_in/google_sign_in.dart';
+import 'package:mride/shared/navigation/notification_badge_cubit.dart';
 import 'package:mride/shared/router/app_router.dart';
 import 'package:mride/shared/themes/shad_theme.dart';
 import 'package:mride/shared/themes/theme_cubit.dart';
@@ -18,8 +19,7 @@ import 'firebase_options.dart';
 
 import 'features/auth/presentation/bloc/auth_bloc.dart';
 import 'features/splash/bloc/splash_bloc.dart';
-import 'features/splash/bloc/splash_state.dart';
-import 'core/services/websocket.dart';
+import 'package:mride/core/services/realtime_service.dart';
 import 'core/network/dio_client.dart';
 
 const _googleIosClientId =
@@ -67,7 +67,7 @@ class MyApp extends StatefulWidget {
 
 class _MyAppState extends State<MyApp> with WidgetsBindingObserver {
   late final ThemeCubit _themeCubit;
-  late final WebSocketService _webSocketService;
+  late final RealtimeService _realtime;
   late final StreamSubscription<bool> _sessionSubscription;
 
   @override
@@ -77,21 +77,21 @@ class _MyAppState extends State<MyApp> with WidgetsBindingObserver {
     _themeCubit = getIt.isRegistered<ThemeCubit>()
         ? getIt<ThemeCubit>()
         : ThemeCubit();
-    _webSocketService = WebSocketService();
+    _realtime = getIt<RealtimeService>();
     _sessionSubscription = DioClient().authStateStream.listen((authenticated) {
       if (!mounted || authenticated) return;
-      _webSocketService.disableReconnection();
-      _webSocketService.disconnect();
+      _realtime.stop();
+      getIt<NotificationBadgeCubit>().clear();
       AppRouter.router.goNamed('signIn');
     });
-    _webSocketService.disableReconnection();
+    _realtime.stop();
   }
 
   @override
   void dispose() {
     WidgetsBinding.instance.removeObserver(this);
     unawaited(_sessionSubscription.cancel());
-    _webSocketService.dispose();
+    _realtime.stop();
     super.dispose();
   }
 
@@ -99,26 +99,8 @@ class _MyAppState extends State<MyApp> with WidgetsBindingObserver {
   void didChangeAppLifecycleState(AppLifecycleState state) {
     super.didChangeAppLifecycleState(state);
 
-    switch (state) {
-      case AppLifecycleState.resumed:
-        debugPrint('📱 App resumed');
-        _webSocketService.reconnectIfNeeded();
-        break;
-      case AppLifecycleState.paused:
-        debugPrint('⏸️ App paused');
-
-        break;
-      case AppLifecycleState.inactive:
-        debugPrint('💤 App inactive');
-        break;
-      case AppLifecycleState.detached:
-        debugPrint('🔌 App detached');
-        _webSocketService.disconnect();
-        break;
-      case AppLifecycleState.hidden:
-        debugPrint('👻 App hidden');
-        break;
-    }
+    if (state == AppLifecycleState.resumed) _realtime.resume();
+    if (state == AppLifecycleState.detached) _realtime.stop();
   }
 
   @override
@@ -136,15 +118,8 @@ class _MyAppState extends State<MyApp> with WidgetsBindingObserver {
           darkTheme: darkShadTheme,
           routerConfig: AppRouter.router,
           debugShowCheckedModeBanner: false,
-          builder: (context, child) => BlocListener<SplashBloc, SplashState>(
-            listener: (context, state) {
-              if (state is SplashAuthenticated) {
-                _webSocketService.enableReconnection();
-                unawaited(_webSocketService.connect());
-              }
-            },
-            child: AppKeyboardBehavior(child: ScaffoldMessenger(child: child!)),
-          ),
+          builder: (context, child) =>
+              AppKeyboardBehavior(child: ScaffoldMessenger(child: child!)),
         ),
       ),
     );

@@ -1,6 +1,13 @@
+import 'dart:async';
+
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart' show PlatformViewCreatedCallback;
 import 'package:flutter_bloc/flutter_bloc.dart';
 import 'package:flutter_test/flutter_test.dart';
+// The production map stays in the route. Only its native platform view is faked.
+// ignore: depend_on_referenced_packages
+import 'package:google_maps_flutter_platform_interface/google_maps_flutter_platform_interface.dart';
+import 'package:mride/core/services/realtime_service.dart';
 import 'package:mride/core/services/chat_service.dart';
 import 'package:mride/core/services/location.dart';
 import 'package:mride/core/services/ride.dart';
@@ -95,6 +102,53 @@ class _FakeRecurringChats extends SubscriptionService {
   ];
 }
 
+class _TestGoogleMaps extends GoogleMapsFlutterPlatform {
+  @override
+  Widget buildViewWithConfiguration(
+    int creationId,
+    PlatformViewCreatedCallback onPlatformViewCreated, {
+    required MapWidgetConfiguration widgetConfiguration,
+    MapConfiguration mapConfiguration = const MapConfiguration(),
+    MapObjects mapObjects = const MapObjects(),
+  }) => const SizedBox.expand();
+}
+
+class _RealtimeHomeUser implements UserRepository {
+  @override
+  Future<UserEntity> getUserProfile() async => const UserEntity(
+    id: '17',
+    name: 'Test rider',
+    email: 'rider@example.test',
+  );
+
+  @override
+  Future<void> logout() async {}
+}
+
+class _RealtimeHomeRides extends RideService {
+  int nearbyCalls = 0;
+  int myRidesCalls = 0;
+
+  @override
+  Future<List<RideData>> getMyRides() async {
+    myRidesCalls++;
+    return [];
+  }
+
+  @override
+  Future<NearbyRidesResponse> getNearbyRides({
+    required double fromLat,
+    required double fromLng,
+    double? toLat,
+    double? toLng,
+    required double radius,
+    int windowHours = 24,
+  }) async {
+    nearbyCalls++;
+    return NearbyRidesResponse(message: 'OK', data: []);
+  }
+}
+
 Widget _buildTestApp({
   required RouterConfig<Object> routerConfig,
   ThemeMode themeMode = ThemeMode.light,
@@ -108,6 +162,75 @@ Widget _buildTestApp({
 }
 
 void main() {
+  testWidgets(
+    'production Home refetches and updates the bell from socket frames',
+    (tester) async {
+      final nativeMaps = GoogleMapsFlutterPlatform.instance;
+      GoogleMapsFlutterPlatform.instance = _TestGoogleMaps();
+      addTearDown(() => GoogleMapsFlutterPlatform.instance = nativeMaps);
+
+      final frames = StreamController<Map<String, dynamic>>();
+      final realtime = RealtimeService.fromFrames(frames.stream);
+      final rides = _RealtimeHomeRides();
+      final repo = _FakeNotificationRepository(unreadCount: 1);
+      final badge = NotificationBadgeCubit(repo, realtime: realtime);
+      getIt.registerSingleton<RealtimeService>(realtime);
+      getIt.registerFactory<ToggleCubit>(ToggleCubit.new);
+      getIt.registerFactory<HomeCubit>(
+        () => HomeCubit(_RealtimeHomeUser(), rides, repo, realtime: realtime),
+      );
+      final router = AppRouter.createRouter(
+        initialLocation: AppRouter.home,
+        badgeCubit: badge,
+      );
+      addTearDown(() async {
+        router.dispose();
+        await badge.close();
+        await realtime.close();
+        await frames.close();
+        await getIt.reset();
+      });
+      await tester.pumpWidget(_buildTestApp(routerConfig: router));
+      await tester.pumpAndSettle();
+      expect(find.byType(HomeScreen), findsOneWidget);
+      expect(rides.nearbyCalls, 1);
+      expect(rides.myRidesCalls, 1);
+      expect(find.bySemanticsLabel('Notifications, 1 unread'), findsOneWidget);
+
+      frames.add({
+        'type': 'ride_changed',
+        'data': {'ride_id': 43, 'reason': 'created'},
+      });
+      frames.add({
+        'type': 'ride_changed',
+        'data': {'ride_id': 44, 'reason': 'created'},
+      });
+      frames.add({
+        'type': 'notification',
+        'data': {
+          'notification': {'id': 12, 'type': 'ride', 'title': 'New ride'},
+          'unread_count': 4,
+        },
+      });
+      await tester.pump();
+      await tester.pump();
+      expect(find.bySemanticsLabel('Notifications, 4 unread'), findsOneWidget);
+      expect(rides.nearbyCalls, 1);
+      await tester.pump(const Duration(milliseconds: 500));
+      await tester.pumpAndSettle();
+      expect(rides.nearbyCalls, 2);
+      expect(rides.myRidesCalls, 2);
+      expect(router.routeInformationProvider.value.uri.path, AppRouter.home);
+      expect(find.bySemanticsLabel('Notifications, 4 unread'), findsOneWidget);
+
+      await tester.pump(const Duration(seconds: 30));
+      await tester.pumpAndSettle();
+      expect(rides.nearbyCalls, 3);
+      await tester.pumpWidget(const SizedBox());
+      await tester.pumpAndSettle();
+    },
+  );
+
   testWidgets('Home opens the ride form even if loading rides has failed', (
     tester,
   ) async {

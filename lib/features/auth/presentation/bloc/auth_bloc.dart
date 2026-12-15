@@ -1,5 +1,4 @@
 import 'package:flutter_bloc/flutter_bloc.dart';
-import '../../../../core/services/websocket.dart';
 import '../../domain/auth_email.dart';
 import 'auth_event.dart';
 import 'auth_state.dart';
@@ -9,7 +8,6 @@ import '../../../../core/network/dio_client.dart';
 
 class AuthBloc extends Bloc<AuthEvent, AuthState> {
   final AuthRepositoryImpl repository;
-  final WebSocketService _webSocketService = WebSocketService();
 
   AuthBloc()
     : repository = AuthRepositoryImpl(AuthRemoteDataSourceImpl(DioClient())),
@@ -45,10 +43,6 @@ class AuthBloc extends Bloc<AuthEvent, AuthState> {
         emit(AuthEmailUnverified(email: event.email));
         return;
       }
-
-      _webSocketService.enableReconnection();
-      await Future.delayed(const Duration(milliseconds: 300));
-      await _webSocketService.connect();
 
       emit(AuthAuthenticated(user: user));
     } on ApiException catch (error) {
@@ -127,9 +121,6 @@ class AuthBloc extends Bloc<AuthEvent, AuthState> {
   }
 
   Future<void> _onLoggedOut(LoggedOut event, Emitter<AuthState> emit) async {
-    _webSocketService.disableReconnection();
-    _webSocketService.disconnect();
-
     await DioClient().clearTokens();
     emit(const AuthUnauthenticated());
   }
@@ -140,12 +131,8 @@ class AuthBloc extends Bloc<AuthEvent, AuthState> {
   ) async {
     switch (await DioClient().restoreSession()) {
       case SessionRestore.authenticated:
-        _webSocketService.enableReconnection();
-        await _webSocketService.connect();
         emit(const AuthAuthenticated());
       case SessionRestore.signInRequired:
-        _webSocketService.disableReconnection();
-        _webSocketService.disconnect();
         emit(const AuthUnauthenticated());
       case SessionRestore.unavailable:
         emit(
@@ -154,11 +141,5 @@ class AuthBloc extends Bloc<AuthEvent, AuthState> {
           ),
         );
     }
-  }
-
-  @override
-  Future<void> close() {
-    _webSocketService.dispose();
-    return super.close();
   }
 }

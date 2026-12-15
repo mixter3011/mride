@@ -1,10 +1,7 @@
-import 'dart:async';
-
 import 'package:flutter/material.dart';
 import 'package:flutter_bloc/flutter_bloc.dart';
 import 'package:go_router/go_router.dart';
 
-import '../../../core/services/websocket.dart';
 import '../../../shared/themes/shad_theme.dart';
 import '../../../shared/widgets/stitch_components.dart';
 import 'bloc/otp_cubit.dart';
@@ -33,8 +30,6 @@ class _OtpScreenState extends State<OtpScreen> {
     return BlocConsumer<OtpCubit, OtpState>(
       listener: (context, state) async {
         if (!state.verified) return;
-        final socket = WebSocketService()..enableReconnection();
-        unawaited(socket.connect());
         await offerPickupLocation(context);
         if (context.mounted) context.goNamed('home');
       },
